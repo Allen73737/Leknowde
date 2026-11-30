@@ -69,7 +69,7 @@ function CodeBlock({ children }: { children?: React.ReactNode }) {
 
 export function Markdown({ content }: { content: string }) {
   return (
-    <div className="prose-mineral max-w-none text-sm">
+    <div className="prose-mineral min-w-0 max-w-none text-sm">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{

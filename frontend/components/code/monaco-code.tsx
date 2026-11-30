@@ -89,7 +89,7 @@ export function MonacoCode({
       colors: {
         "editor.background": "#19211E",
         "editor.foreground": "#EAEDE7",
-        "editorLineNumber.foreground": "#5E6B62",
+        "editorLineNumber.foreground": "#7F8C82",
         "editorLineNumber.activeForeground": "#A5B0A6",
         "editor.selectionBackground": "#35413B",
         "editor.inactiveSelectionBackground": "#2B3732",
@@ -118,7 +118,7 @@ export function MonacoCode({
       colors: {
         "editor.background": "#F5F6F1",
         "editor.foreground": "#18201C",
-        "editorLineNumber.foreground": "#77857C",
+        "editorLineNumber.foreground": "#5E6B62",
         "editorLineNumber.activeForeground": "#4B584F",
         "editor.selectionBackground": "#D7E0D6",
         "editor.lineHighlightBackground": "#EAEDE7",

@@ -285,7 +285,7 @@ function RepositoryBrief({
   const facts = [
     { label: "Files", value: formatNumber(overview?.stats.files ?? repository.file_count) },
     { label: "Symbols", value: formatNumber(overview?.stats.symbols ?? repository.symbol_count) },
-    { label: "Graph edges", value: overview ? formatNumber(overview.stats.edges) : "—" },
+    { label: "Edges", value: overview ? formatNumber(overview.stats.edges) : "-" },
     { label: "Endpoints", value: overview ? String(overview.endpoints.length) : "—" },
   ];
   const commits = overview?.commits ?? [];
@@ -340,7 +340,7 @@ function RepositoryBrief({
           <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-[7px] border border-line bg-line sm:grid-cols-4">
             {facts.map((fact) => (
               <div key={fact.label} className="bg-surface px-3 py-2.5">
-                <dt className="text-[0.75rem] uppercase tracking-[0.1em] text-faint">{fact.label}</dt>
+                <dt className="truncate text-[0.75rem] uppercase tracking-[0.1em] text-faint">{fact.label}</dt>
                 <dd className="tabular mt-1 font-display text-[1.125rem] font-semibold leading-none tracking-[-0.02em] text-ink">
                   {fact.value}
                 </dd>

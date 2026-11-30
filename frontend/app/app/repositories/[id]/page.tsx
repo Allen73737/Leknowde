@@ -57,7 +57,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
   const summary = health.data?.summary;
   const scoreTone =
     summary && summary.score < 60 ? "text-danger" : summary && summary.score < 80 ? "text-warning" : "text-success";
-  const fanIn = (dependencies.data?.summary.top_files ?? []).filter((file) => file.in_degree > 0).slice(0, 6);
+  const fanIn = (dependencies.data?.summary.top_files ?? []).filter((file) => file.in_degree > 0).slice(0, 4);
   const severitySegments = ["critical", "high", "medium", "low", "info"]
     .map((severity) => ({
       label: severity,
@@ -94,15 +94,15 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
         ]}
       />
 
-      <div className="grid gap-5 lg:grid-cols-2 lg:items-start xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.85fr)]">
-        <Card>
+      <div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.85fr)]">
+        <Card className="flex flex-col">
           <CardHeader
             title="Composition"
             description="Languages detected in the index, not vendor brand colours."
             icon={<FileCode2 className="h-4 w-4" aria-hidden="true" />}
             action={<Badge>{branch}</Badge>}
           />
-          <div className="space-y-3 px-5 py-4">
+          <div className="flex-1 space-y-3 px-5 py-4">
             {languages.length === 0 ? (
               <p className="text-[0.875rem] text-faint">No language metadata was recorded.</p>
             ) : (
@@ -137,7 +137,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
                 </p>
                 <span className="font-mono text-[0.75rem] text-faint">in-degree</span>
               </div>
-              <ul className="mt-1.5 grid gap-x-5 sm:grid-cols-2">
+              <ul className="mt-1.5">
                 {fanIn.map((file) => (
                   <li key={file.path} className="flex items-baseline justify-between gap-3 border-b border-line/60 py-1 last:border-0">
                     <Link
@@ -154,7 +154,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
           ) : null}
         </Card>
 
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader
             title="Health signals"
             description="Deductions from the latest deterministic scan."
@@ -198,7 +198,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
                   <p className="mt-3 text-[0.8125rem] text-faint">No deductions were recorded.</p>
                 )}
               </div>
-              <div className="border-t border-line px-5 py-3">
+              <div className="mt-auto border-t border-line px-5 py-3">
                 <p className="flex items-center gap-1.5 text-[0.75rem] text-faint">
                   <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span className="truncate">
@@ -221,7 +221,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
           )}
         </Card>
 
-        <Card className="lg:col-span-2 xl:col-span-1">
+        <Card className="flex flex-col lg:col-span-2 xl:col-span-1">
           <CardHeader
             title="Index facts"
             description="Counts from the stored index."
@@ -244,7 +244,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
               </div>
             ))}
           </dl>
-          <p className="border-t border-line px-5 py-2.5 font-mono text-[0.75rem] text-faint">
+          <p className="mt-auto border-t border-line px-5 py-2.5 font-mono text-[0.75rem] text-faint">
             {repository.parser_mode || "parser not reported"} · {stats.disk_bytes ? `${(stats.disk_bytes / 1024).toFixed(0)} KB` : "size not reported"}
           </p>
         </Card>
