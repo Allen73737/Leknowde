@@ -194,9 +194,6 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
                   <SortHeader column="action" label="Action" />
                   <SortHeader column="actor" label="Actor" />
                   <SortHeader column="target" label="Target" />
-                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium">
-                    Client IP
-                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -222,31 +219,34 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
                           </button>
                         </td>
                         <td className="whitespace-nowrap font-mono text-[0.75rem] text-muted">
-                          {formatDateTime(log.created_at)}
+                          <span className="block">{formatDateTime(log.created_at)}</span>
+                          <span className="mt-0.5 block text-faint" title="Client IP">
+                            {log.ip || "—"}
+                          </span>
                         </td>
                         <td className="whitespace-nowrap">
                           <Badge tone={actionTone(log.action)}>{log.action}</Badge>
                         </td>
-                        <td className="max-w-[13rem] truncate text-[0.8125rem] text-ink">
+                        <td className="max-w-[9rem] truncate text-[0.8125rem] text-ink" title={log.actor_email || "system"}>
                           {log.actor_email || "system"}
                         </td>
-                        <td className="max-w-[16rem]">
+                        <td className="max-w-[10rem]">
                           <span className="block truncate text-[0.75rem] text-muted">
                             {log.target_type || "unknown"}
                           </span>
                           {log.target_id ? (
-                            <span className="mt-0.5 block truncate font-mono text-[0.75rem] text-faint">
+                            <span
+                              className="mt-0.5 block truncate font-mono text-[0.75rem] text-faint"
+                              title={log.target_id}
+                            >
                               {log.target_id}
                             </span>
                           ) : null}
                         </td>
-                        <td className="whitespace-nowrap font-mono text-[0.75rem] text-faint">
-                          {log.ip || "—"}
-                        </td>
                       </tr>
                       {open ? (
                         <tr className="bg-canvas/60">
-                          <td colSpan={6} className="px-4 py-3">
+                          <td colSpan={5} className="px-4 py-3">
                             <div className="flex items-center justify-between gap-3">
                               <p className="meta-label">Recorded metadata</p>
                               <span className="font-mono text-[0.75rem] text-faint">{log.id}</span>
