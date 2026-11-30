@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown } from "lucide-react";
 
 import { useReducedMotionSafe } from "@/lib/use-reduced-motion";
@@ -24,6 +24,7 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
   const wrap = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLAnchorElement>(null);
   const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
 
   const hrefFor = (segment: string) => (segment ? `${base}/${segment}` : base);
 
@@ -65,8 +66,11 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
   return (
     <div ref={wrap} className="relative">
       <nav aria-label="Repository sections" className="flex items-stretch border-b border-line">
-        <div className="no-scrollbar -mb-px flex flex-1 items-stretch gap-0.5 overflow-x-auto">
-          {repoNavPrimary.map((item) => {
+        <div
+          className="no-scrollbar -mb-px flex flex-1 items-stretch gap-0.5 overflow-x-auto"
+          onMouseLeave={() => setHovered(null)}
+        >
+          {repoNavPrimary.map((item, index) => {
             const href = hrefFor(item.segment);
             const active = activePrimary?.segment === item.segment;
             return (
@@ -74,14 +78,37 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
                 key={item.segment || "overview"}
                 href={href}
                 ref={active ? activeRef : undefined}
-                title={item.description}
+                title={`${item.description} · press ${index + 1}`}
                 aria-current={active ? "page" : undefined}
+                onMouseEnter={() => setHovered(item.segment || "overview")}
+                onFocus={() => setHovered(item.segment || "overview")}
                 className={cn(
-                  "group relative flex shrink-0 items-center rounded-t-[6px] px-3 pb-2.5 pt-2 text-[0.8125rem] font-medium transition-colors duration-150",
-                  active ? "text-ink" : "text-muted hover:bg-raised/40 hover:text-ink",
+                  "group relative flex shrink-0 items-center gap-2 px-3 pb-2.5 pt-2 text-[0.8125rem] font-medium transition-colors duration-150",
+                  active ? "text-ink" : "text-muted hover:text-ink",
                 )}
               >
-                <span className="whitespace-nowrap">{item.label}</span>
+                {hovered === (item.segment || "overview") ? (
+                  <motion.span
+                    layoutId={reduce ? undefined : "repo-nav-hover"}
+                    transition={{ type: "spring", stiffness: 520, damping: 42 }}
+                    className="absolute inset-x-0.5 bottom-1.5 top-1 rounded-[6px] bg-raised/60"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <item.icon
+                  className={cn(
+                    "relative h-3.5 w-3.5 shrink-0 transition-colors duration-150",
+                    active ? "text-accent" : "text-faint group-hover:text-muted",
+                  )}
+                  aria-hidden="true"
+                />
+                <span className="relative whitespace-nowrap">{item.label}</span>
+                <kbd
+                  aria-hidden="true"
+                  className="relative hidden h-4 min-w-[1rem] items-center justify-center rounded-[3px] border border-line px-1 font-mono text-[0.75rem] leading-none text-faint opacity-0 transition-opacity duration-150 group-hover:opacity-100 xl:inline-flex"
+                >
+                  {index + 1}
+                </kbd>
                 {active ? (
                   <motion.span
                     layoutId={reduce ? undefined : "repo-nav-underline"}
@@ -95,7 +122,7 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
           })}
         </div>
 
-        <div className="relative -mb-px flex shrink-0 items-stretch border-l border-line pl-1">
+        <div className="relative z-10 -mb-px flex shrink-0 items-stretch border-l border-line pl-1">
           <button
             type="button"
             onClick={() => setOpen((value) => !value)}
@@ -124,9 +151,15 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
             ) : null}
           </button>
 
+          <AnimatePresence>
           {open ? (
-            <div
-              className="absolute right-0 top-full z-50 mt-px w-[min(52rem,calc(100vw-2rem))] overflow-hidden rounded-card border border-line-strong bg-surface shadow-pop"
+            <motion.div
+              initial={reduce ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }}
+              animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              style={{ transformOrigin: "top right" }}
+              className="glass-strong edge-light absolute right-0 top-full z-50 mt-1.5 w-[min(52rem,calc(100vw-2rem))] overflow-hidden rounded-[12px] border border-line-strong shadow-pop"
               role="menu"
               aria-label="More repository sections"
             >
@@ -136,7 +169,7 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
                   {secondary.length} views
                 </p>
               </div>
-              <div className="grid gap-x-2 gap-y-1 p-2 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="stagger grid gap-x-2 gap-y-1 p-2 sm:grid-cols-2 xl:grid-cols-3">
                 {repoNavGroups.map((group, groupIndex) => (
                   <div key={group.label} className="min-w-0 p-1">
                     <p className="flex items-baseline gap-2 px-2 pb-1.5 pt-1">
@@ -164,13 +197,22 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
                                 : "border-transparent text-muted hover:bg-raised/55 hover:text-ink",
                             )}
                           >
-                            <Icon
+                            <span
                               className={cn(
-                                "mt-0.5 h-3.5 w-3.5 shrink-0",
-                                active ? "text-accent" : "text-faint group-hover:text-muted",
+                                "mt-px grid h-6 w-6 shrink-0 place-items-center rounded-[5px] border transition-colors duration-150",
+                                active
+                                  ? "border-accent/30 bg-accent/10"
+                                  : "border-line bg-shell group-hover:border-line-strong",
                               )}
-                              aria-hidden="true"
-                            />
+                            >
+                              <Icon
+                                className={cn(
+                                  "h-3.5 w-3.5",
+                                  active ? "text-accent" : "text-faint group-hover:text-accent",
+                                )}
+                                aria-hidden="true"
+                              />
+                            </span>
                             <span className="min-w-0">
                               <span className="block truncate text-[0.8125rem] font-medium">
                                 {item.label}
@@ -186,8 +228,9 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
                   </div>
                 ))}
               </div>
-            </div>
+            </motion.div>
           ) : null}
+          </AnimatePresence>
         </div>
       </nav>
     </div>

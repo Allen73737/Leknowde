@@ -85,8 +85,8 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
         ]}
       />
 
-      <div className="grid items-start gap-5 lg:grid-cols-[1.2fr_1fr]">
-        <Card>
+      <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr] lg:items-stretch">
+        <Card className="flex flex-col">
           <CardHeader
             title="Findings by severity"
             description="Penalties are additive and capped; see the breakdown below."
@@ -94,7 +94,7 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
             action={<Badge tone={scoreTone(summary.score)}>{summary.score}/100</Badge>}
           />
           <SeverityChart data={severityRows} />
-          <div className="border-t border-line px-5 py-4">
+          <div className="mt-auto border-t border-line px-5 py-4">
             <p className="text-[0.75rem] font-medium text-faint">
               Penalty breakdown
             </p>
@@ -119,13 +119,13 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
           </div>
         </Card>
 
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader
             title="Metrics"
             description="Computed from indexed files, not estimated."
             icon={<Gauge className="h-4 w-4" aria-hidden="true" />}
           />
-          <dl className="grid grid-cols-2 gap-x-5 gap-y-3 px-5 py-4">
+          <dl className="grid flex-1 grid-cols-2 content-start gap-x-5 gap-y-3 px-5 py-4">
             {[
               ["Files", formatNumber(metrics.files)],
               ["Lines", formatNumber(metrics.lines)],

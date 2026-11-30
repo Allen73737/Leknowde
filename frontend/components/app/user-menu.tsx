@@ -3,15 +3,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, LogOut, Settings, UserRound } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Check, ChevronDown, Keyboard, LogOut, Rows3, Settings, UserRound } from "lucide-react";
 
-import { initials } from "@/lib/format";
+import { cn, initials } from "@/lib/format";
+import { useReducedMotionSafe } from "@/lib/use-reduced-motion";
 
 export function UserMenu({ name, email }: { name: string; email: string }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [density, setDensity] = useState<"compact" | "comfortable">("compact");
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const reduce = useReducedMotionSafe();
 
   useEffect(() => {
     function onClick(event: MouseEvent) {
@@ -20,6 +24,26 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
+
+  useEffect(() => {
+    setDensity(
+      document.documentElement.getAttribute("data-density") === "comfortable"
+        ? "comfortable"
+        : "compact",
+    );
+  }, []);
+
+  function toggleDensity() {
+    const next = density === "comfortable" ? "compact" : "comfortable";
+    document.documentElement.setAttribute("data-density", next);
+    try {
+      localStorage.setItem("lk-density", next);
+    } catch {
+      /* storage may be unavailable */
+    }
+    setDensity(next);
+    setOpen(false);
+  }
 
   async function logout() {
     setBusy(true);
@@ -38,27 +62,48 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="flex items-center gap-2 rounded-[6px] border border-transparent px-1 py-0.5 text-left transition-colors hover:border-line hover:bg-raised"
+        className="tap-target flex items-center gap-2 rounded-[6px] border border-transparent px-1 py-0.5 text-left transition-colors hover:border-line hover:bg-raised"
       >
-        <span className="flex h-6 w-6 items-center justify-center rounded-[5px] border border-line bg-raised font-mono text-[0.75rem] font-medium text-accent">
+        <span className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-accent/25 bg-accent/15 font-mono text-[0.75rem] font-medium text-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]">
           {initials(name)}
         </span>
         <span className="hidden min-w-0 sm:block">
           <span className="block truncate text-[0.75rem] font-medium text-ink">{name}</span>
           <span className="block truncate font-mono text-[0.75rem] text-faint">{email}</span>
         </span>
-        <ChevronDown className="h-3 w-3 text-faint" aria-hidden="true" />
+        <ChevronDown
+          className={cn("h-3 w-3 text-faint transition-transform duration-200", open && "rotate-180")}
+          aria-hidden="true"
+        />
       </button>
+      <AnimatePresence>
       {open ? (
-        <div
+        <motion.div
           role="menu"
-          className="absolute right-0 top-full z-50 mt-1.5 w-56 overflow-hidden rounded-card border border-line bg-surface shadow-pop"
+          initial={reduce ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.97 }}
+          animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+          exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98 }}
+          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          style={{ transformOrigin: "top right" }}
+          className="glass-strong edge-light absolute right-0 top-full z-50 mt-1.5 w-60 overflow-hidden rounded-[10px] border border-line-strong shadow-pop"
         >
           <div className="border-b border-line px-3.5 py-3">
             <p className="truncate text-xs font-medium text-ink">{name}</p>
             <p className="mt-0.5 truncate font-mono text-[0.75rem] text-faint">{email}</p>
           </div>
           <div className="p-1.5">
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={density === "comfortable"}
+              onClick={toggleDensity}
+              className="tap-target flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-xs text-muted hover:bg-raised hover:text-ink"
+            >
+              <Rows3 className="h-3.5 w-3.5" aria-hidden="true" /> Comfortable rows
+              {density === "comfortable" ? (
+                <Check className="ml-auto h-3.5 w-3.5 text-accent" aria-hidden="true" />
+              ) : null}
+            </button>
             <Link
               href="/app/settings"
               role="menuitem"
@@ -78,6 +123,19 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
             <button
               type="button"
               role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                window.dispatchEvent(new Event("lk-shortcuts"));
+              }}
+              className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-xs text-muted hover:bg-raised hover:text-ink"
+            >
+              <Keyboard className="h-3.5 w-3.5" aria-hidden="true" /> Keyboard shortcuts
+              <kbd className="kbd ml-auto">?</kbd>
+            </button>
+            <div className="my-1 h-px bg-line" aria-hidden="true" />
+            <button
+              type="button"
+              role="menuitem"
               onClick={logout}
               disabled={busy}
               className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-xs text-danger hover:bg-danger/10 disabled:opacity-60"
@@ -85,8 +143,9 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> {busy ? "Signing out…" : "Sign out"}
             </button>
           </div>
-        </div>
+        </motion.div>
       ) : null}
+      </AnimatePresence>
     </div>
   );
 }

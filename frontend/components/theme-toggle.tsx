@@ -1,45 +1,41 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useReducedMotionSafe } from "@/lib/use-reduced-motion";
 import { Moon, Sun } from "lucide-react";
 
+import { centerOf, currentTheme, toggleTheme, type Theme } from "@/lib/theme";
+
 export function ThemeToggle({ className = "" }: { className?: string }) {
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<Theme>("dark");
   const reduce = useReducedMotionSafe();
+  const ref = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const current = document.documentElement.getAttribute("data-theme");
-    setTheme(current === "light" ? "light" : "dark");
+    setTheme(currentTheme());
+    /* The palette and shortcuts can switch theme too; stay in sync. */
+    const onChange = (event: Event) => setTheme((event as CustomEvent<Theme>).detail);
+    window.addEventListener("lk-theme", onChange);
+    return () => window.removeEventListener("lk-theme", onChange);
   }, []);
-
-  function toggle() {
-    const next = theme === "dark" ? "light" : "dark";
-    setTheme(next);
-    document.documentElement.setAttribute("data-theme", next);
-    try {
-      localStorage.setItem("lk-theme", next);
-    } catch {
-      /* storage may be unavailable */
-    }
-  }
 
   return (
     <button
+      ref={ref}
       type="button"
-      onClick={toggle}
+      onClick={() => setTheme(toggleTheme(centerOf(ref.current)))}
       aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
       title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-      className={`relative inline-flex h-8 w-8 items-center justify-center overflow-hidden rounded-[6px] border border-transparent text-muted transition-colors duration-150 ease-smooth hover:bg-raised hover:text-ink ${className}`}
+      className={`press relative inline-flex h-8 w-8 items-center justify-center overflow-hidden rounded-[6px] border border-transparent text-muted transition-colors duration-150 ease-smooth hover:bg-raised hover:text-ink ${className}`}
     >
       <AnimatePresence initial={false} mode="wait">
         <motion.span
           key={theme}
-          initial={reduce ? false : { opacity: 0, rotate: -45, scale: 0.7 }}
+          initial={reduce ? false : { opacity: 0, rotate: -90, scale: 0.6 }}
           animate={{ opacity: 1, rotate: 0, scale: 1 }}
-          exit={reduce ? undefined : { opacity: 0, rotate: 45, scale: 0.7 }}
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          exit={reduce ? undefined : { opacity: 0, rotate: 90, scale: 0.6 }}
+          transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
           className="flex items-center justify-center"
         >
           {theme === "dark" ? (

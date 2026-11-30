@@ -1,6 +1,16 @@
 import type { ReactNode } from "react";
 
+import { AnimatedNumber } from "@/components/ui/animated-number";
 import { cn } from "@/lib/format";
+
+/** Strings are counted up client-side; any other node renders untouched. */
+function Figure({ value }: { value: ReactNode }) {
+  return typeof value === "string" || typeof value === "number" ? (
+    <AnimatedNumber value={String(value)} />
+  ) : (
+    <>{value}</>
+  );
+}
 
 export function Card({
   children,
@@ -50,7 +60,7 @@ export function CardHeader({
     >
       <div className="flex min-w-0 items-start gap-2.5">
         {icon ? (
-          <div className="mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] border border-line bg-shell text-faint">
+          <div className="mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] border border-line bg-shell text-accent/80 shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]">
             {icon}
           </div>
         ) : null}
@@ -102,7 +112,7 @@ export function SectionHeading({
   className,
 }: {
   eyebrow?: string;
-  title: string;
+  title: ReactNode;
   description?: string;
   action?: ReactNode;
   meta?: { label: string; value: ReactNode }[];
@@ -117,23 +127,29 @@ export function SectionHeading({
     >
       <div className="min-w-0">
         {eyebrow ? (
-          <p className="meta-label mb-2 flex items-center gap-2">
-            <span aria-hidden="true" className="h-px w-6 bg-accent" />
+          <p className="meta-label mb-2.5 flex items-center gap-2">
+            <span aria-hidden="true" className="relative flex h-1.5 w-1.5">
+              <span className="live-dot h-1.5 w-1.5 bg-accent" />
+            </span>
+            <span aria-hidden="true" className="h-px w-5 bg-gradient-to-r from-accent to-transparent" />
             {eyebrow}
           </p>
         ) : null}
-        <h1 className="font-display text-[1.75rem] font-semibold leading-[1.08] tracking-[-0.04em] text-ink text-balance sm:text-[2rem]">
+        <h1 className="font-display text-[1.75rem] font-semibold leading-[1.08] tracking-[-0.04em] text-ink text-balance sm:text-[2.125rem]">
           {title}
         </h1>
         {description ? (
           <p className="mt-2 max-w-3xl text-[0.9375rem] leading-relaxed text-muted">{description}</p>
         ) : null}
         {meta && meta.length > 0 ? (
-          <dl className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <dl className="mt-3.5 flex flex-wrap items-center gap-1.5">
             {meta.map((item) => (
-              <div key={item.label} className="flex min-w-0 items-baseline gap-1.5">
+              <div
+                key={item.label}
+                className="flex min-w-0 items-baseline gap-1.5 rounded-[5px] border border-line/70 bg-shell/60 px-2 py-1"
+              >
                 <dt className="meta-label">{item.label}</dt>
-                <dd className="tabular truncate font-mono text-[0.75rem] text-muted">{item.value}</dd>
+                <dd className="tabular truncate font-mono text-[0.75rem] text-ink">{item.value}</dd>
               </div>
             ))}
           </dl>
@@ -160,14 +176,15 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center px-6 py-12 text-center",
+        "relative isolate flex animate-fade-in flex-col items-center justify-center px-6 py-14 text-center",
         className,
       )}
     >
       {icon ? (
-        <div className="relative mb-4 flex h-10 w-10 items-center justify-center rounded-[7px] border border-line bg-shell text-faint">
+        <div className="relative mb-5 flex h-11 w-11 items-center justify-center rounded-[9px] border border-line bg-shell text-accent shadow-card">
           {icon}
-          <span aria-hidden="true" className="absolute -inset-[3px] rounded-[9px] border border-line/40" />
+          <span aria-hidden="true" className="absolute -inset-[5px] rounded-[12px] border border-line/50" />
+          <span aria-hidden="true" className="absolute -inset-[11px] rounded-[16px] border border-dashed border-line/30" />
         </div>
       ) : null}
       <h3 className="font-display text-[0.9375rem] font-semibold tracking-[-0.01em] text-ink">{title}</h3>
@@ -203,7 +220,7 @@ export function Stat({
   return (
     <div
       className={cn(
-        "min-w-0 rounded-card border border-line bg-surface px-4 py-3.5 shadow-card transition-colors duration-200 ease-smooth hover:border-line-strong",
+        "min-w-0 rounded-card border border-line bg-surface px-4 py-3.5 shadow-card hover:border-line-strong",
         className,
       )}
     >
@@ -215,7 +232,7 @@ export function Stat({
           toneClass,
         )}
       >
-        {value}
+        <Figure value={value} />
       </p>
       {hint ? <p className="mt-1.5 text-[0.75rem] leading-snug text-faint">{hint}</p> : null}
     </div>
@@ -237,7 +254,7 @@ export function MetricBand({
   return (
     <div
       className={cn(
-        "grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line shadow-card lg:grid-cols-4",
+        "stagger grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line shadow-card lg:grid-cols-4",
         className,
       )}
     >
@@ -251,10 +268,15 @@ export function MetricBand({
                 ? "text-success"
                 : "text-ink";
         return (
-          <div key={item.label} className="relative min-w-0 bg-surface px-4 py-3.5">
+          <div key={item.label} className="group/metric min-w-0 bg-surface px-4 py-3.5">
             <span
               aria-hidden="true"
-              className={cn("absolute inset-x-0 top-0 h-px", index === 0 ? "bg-accent/45" : "bg-transparent")}
+              className={cn(
+                "absolute inset-x-0 top-0 h-px origin-left transition-transform duration-500 ease-smooth",
+                index === 0
+                  ? "bg-accent/55"
+                  : "scale-x-0 bg-accent/40 group-hover/metric:scale-x-100",
+              )}
             />
             <span aria-hidden="true" className="tick mb-2.5" />
             <p className="meta-label">{item.label}</p>
@@ -264,7 +286,7 @@ export function MetricBand({
                 toneClass,
               )}
             >
-              {item.value}
+              <Figure value={item.value} />
             </p>
             {item.hint ? (
               <p className="mt-1.5 text-[0.75rem] leading-snug text-faint">{item.hint}</p>

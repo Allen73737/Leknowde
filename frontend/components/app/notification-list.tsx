@@ -18,6 +18,7 @@ import {
 import { EmptyState } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { apiPost } from "@/lib/client-api";
 import { cn, relativeTime } from "@/lib/format";
 import type { Notification } from "@/lib/types";
@@ -41,6 +42,7 @@ function linkFor(notification: Notification): string | null {
 
 export function NotificationList({ initial }: { initial: Notification[] }) {
   const router = useRouter();
+  const toast = useToast();
   const [notifications, setNotifications] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -58,6 +60,10 @@ export function NotificationList({ initial }: { initial: Notification[] }) {
           !id || notification.id === id ? { ...notification, read: true } : notification,
         ),
       );
+      toast.push({
+        tone: "success",
+        title: id ? "Notification marked read" : "All notifications marked read",
+      });
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not update notifications.");

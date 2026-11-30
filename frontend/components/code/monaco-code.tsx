@@ -118,11 +118,11 @@ export function MonacoCode({
       colors: {
         "editor.background": "#F5F6F1",
         "editor.foreground": "#18201C",
-        "editorLineNumber.foreground": "#9AA89F",
-        "editorLineNumber.activeForeground": "#647269",
-        "editor.selectionBackground": "#DDE5DC",
+        "editorLineNumber.foreground": "#77857C",
+        "editorLineNumber.activeForeground": "#4B584F",
+        "editor.selectionBackground": "#D7E0D6",
         "editor.lineHighlightBackground": "#EAEDE7",
-        "editorCursor.foreground": "#617F6B",
+        "editorCursor.foreground": "#415740",
         "editorIndentGuide.background1": "#DDE5DC",
       },
     });

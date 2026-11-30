@@ -7,11 +7,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, MetricBand, SectionHeading } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
 import { apiPost } from "@/lib/client-api";
 import { formatNumber } from "@/lib/format";
 import type { TestSelection, TestReason } from "@/lib/types";
 
 export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
+  const toast = useToast();
   const [changed, setChanged] = useState("");
   const [selection, setSelection] = useState<TestSelection | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,6 +39,11 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
         { changed: paths },
       );
       setSelection(result);
+      toast.push({
+        tone: "success",
+        title: "Test selection ready",
+        description: `${formatNumber(result.selected_tests.length)} test(s) at ${result.confidence} confidence.`,
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Test selection failed.");
     } finally {

@@ -138,7 +138,7 @@ export default function LandingPage() {
       <SiteHeader />
       <main id="main">
         {/* Hero ------------------------------------------------------------ */}
-        <section className="relative overflow-hidden border-b border-line">
+        <section className="relative isolate overflow-hidden border-b border-line">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 grid-backdrop opacity-[0.35] [mask-image:radial-gradient(ellipse_at_top,black,transparent_72%)]"
@@ -147,7 +147,8 @@ export default function LandingPage() {
             <div className="min-w-0">
               <Stagger gap={0.07}>
                 <StaggerItem>
-                  <p className="text-[0.75rem] text-faint">
+                  <p className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/70 py-1 pl-2 pr-3 text-[0.75rem] text-muted shadow-card">
+                    <span aria-hidden="true" className="live-dot h-1.5 w-1.5 bg-success" />
                     Deterministic core · grounded AI
                   </p>
                 </StaggerItem>
@@ -155,7 +156,7 @@ export default function LandingPage() {
                   <h1 className="mt-5 max-w-[15ch] font-display text-[2.75rem] font-semibold leading-[1] tracking-[-0.045em] text-ink sm:text-[3.75rem] xl:text-[4.25rem]">
                     Learn the Code.
                     <br />
-                    <span className="text-accent">Know the System.</span>
+                    <span className="text-shine">Know the System.</span>
                   </h1>
                 </StaggerItem>
                 <StaggerItem>

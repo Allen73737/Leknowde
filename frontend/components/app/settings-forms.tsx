@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, InlineNotice } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
 import { apiClient, apiPatch } from "@/lib/client-api";
 import { formatDateTime } from "@/lib/format";
 import type { MeResponse, Workspace } from "@/lib/types";
@@ -26,6 +27,7 @@ type Feedback = { tone: "success" | "danger" | "neutral"; message: string } | nu
 
 export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: Workspace[] }) {
   const router = useRouter();
+  const toast = useToast();
 
   const [name, setName] = useState(me.user.name);
   const [avatarURL, setAvatarURL] = useState(me.user.avatar_url);
@@ -55,6 +57,7 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
     try {
       await apiPatch("/users/me", { name: name.trim(), avatar_url: avatarURL.trim() });
       setProfileFeedback({ tone: "success", message: "Profile saved." });
+      toast.push({ tone: "success", title: "Profile saved", description: name.trim() });
       router.refresh();
     } catch (cause) {
       setProfileFeedback({
@@ -84,6 +87,11 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
         window.localStorage.removeItem("lk-theme");
       }
       setPrefFeedback({ tone: "success", message: "Preferences saved. The header toggle still controls this browser." });
+      toast.push({
+        tone: "success",
+        title: "Preferences saved",
+        description: "Theme and default workspace are stored on your account.",
+      });
       router.refresh();
     } catch (cause) {
       setPrefFeedback({

@@ -19,6 +19,7 @@ export function HealthFindings({
   const [query, setQuery] = useState("");
   const [severity, setSeverity] = useState("all");
   const [kind, setKind] = useState("all");
+  const [sort, setSort] = useState<"severity" | "file" | "kind" | "title">("severity");
   const [openID, setOpenID] = useState<string | null>(null);
 
   const kinds = useMemo(() => {
@@ -29,7 +30,8 @@ export function HealthFindings({
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return findings.filter((finding) => {
+    const rank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+    const matches = findings.filter((finding) => {
       if (severity !== "all" && finding.severity !== severity) return false;
       if (kind !== "all" && finding.kind !== kind) return false;
       if (!needle) return true;
@@ -40,7 +42,13 @@ export function HealthFindings({
         finding.kind.toLowerCase().includes(needle)
       );
     });
-  }, [findings, query, severity, kind]);
+    return [...matches].sort((a, b) => {
+      if (sort === "file") return a.file_path.localeCompare(b.file_path) || a.start_line - b.start_line;
+      if (sort === "kind") return a.kind.localeCompare(b.kind);
+      if (sort === "title") return a.title.localeCompare(b.title);
+      return (rank[a.severity] ?? 9) - (rank[b.severity] ?? 9) || a.file_path.localeCompare(b.file_path);
+    });
+  }, [findings, query, severity, kind, sort]);
 
   return (
     <div className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
@@ -85,6 +93,17 @@ export function HealthFindings({
               </option>
             ))}
           </Select>
+          <Select
+            aria-label="Sort findings"
+            value={sort}
+            onChange={(event) => setSort(event.target.value as typeof sort)}
+            className="h-10 w-auto text-[0.875rem]"
+          >
+            <option value="severity">Sort: severity</option>
+            <option value="file">Sort: file path</option>
+            <option value="kind">Sort: kind</option>
+            <option value="title">Sort: title</option>
+          </Select>
         </div>
         <p className="flex items-center gap-1.5 font-mono text-[0.75rem] text-faint">
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -103,7 +122,7 @@ export function HealthFindings({
                 <button
                   type="button"
                   onClick={() => setOpenID(open ? null : finding.id)}
-                  className="flex w-full items-start gap-3 px-4 py-3.5 text-left"
+                  className="tap-target flex w-full items-start gap-3 px-4 py-3.5 text-left"
                   aria-expanded={open}
                 >
                   <ChevronDown

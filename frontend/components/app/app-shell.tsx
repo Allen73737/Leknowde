@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useReducedMotionSafe } from "@/lib/use-reduced-motion";
 import {
@@ -10,7 +10,10 @@ import {
   ChevronRight,
   ChevronsUpDown,
   Command,
+  Keyboard,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
   X,
@@ -20,7 +23,10 @@ import type { LucideIcon } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CommandPalette } from "@/components/app/command-palette";
+import { KeyboardLayer } from "@/components/app/keyboard-layer";
 import { UserMenu } from "@/components/app/user-menu";
+import { RouteProgress } from "@/components/motion/route-progress";
+import { ToastProvider } from "@/components/ui/toast";
 import { accountNav, primaryNav } from "@/lib/nav";
 import { cn, initials, plural } from "@/lib/format";
 import type { MeResponse, MetaResponse, Workspace } from "@/lib/types";
@@ -92,8 +98,10 @@ function NavLink({
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
+      data-tip={label}
+      data-tip-side="right"
       className={cn(
-        "group relative flex items-center justify-between gap-2 rounded-[6px] border px-2.5 py-[7px] text-[0.8125rem] font-medium transition-colors duration-150",
+        "rail-center tap-target group relative flex items-center justify-between gap-2 rounded-[6px] border px-2.5 py-[7px] text-[0.8125rem] font-medium transition-colors duration-150",
         active ? "text-ink" : "border-transparent text-muted hover:text-ink",
       )}
     >
@@ -101,10 +109,10 @@ function NavLink({
         <motion.span
           layoutId={reduce ? undefined : layoutId}
           transition={{ type: "spring", stiffness: 480, damping: 42 }}
-          className="absolute inset-0 rounded-[6px] border border-line bg-raised"
+          className="absolute inset-0 rounded-[6px] border border-line bg-raised shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]"
           aria-hidden="true"
         >
-          <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 rounded-r-full bg-accent" />
+          <span className="absolute left-0 top-1/2 h-4 w-[2px] -translate-y-1/2 rounded-r-full bg-accent" />
         </motion.span>
       ) : (
         <span
@@ -120,12 +128,18 @@ function NavLink({
           )}
           aria-hidden="true"
         />
-        <span className="truncate">{label}</span>
+        <span className="rail-hide truncate">{label}</span>
       </span>
       {badge && badge > 0 ? (
-        <span className="relative shrink-0 rounded-[4px] border border-accent/35 bg-accent/10 px-1.5 py-0.5 tabular text-[0.75rem] font-medium leading-none text-accent">
-          {badge}
-        </span>
+        <>
+          <span className="rail-hide relative shrink-0 rounded-[4px] border border-accent/35 bg-accent/10 px-1.5 py-0.5 tabular text-[0.75rem] font-medium leading-none text-accent">
+            {badge}
+          </span>
+          <span
+            aria-hidden="true"
+            className="rail-only absolute right-2 top-1.5 h-1.5 w-1.5 rounded-full bg-accent ring-2 ring-shell"
+          />
+        </>
       ) : null}
     </Link>
   );
@@ -133,7 +147,7 @@ function NavLink({
 
 function NavGroupLabel({ children, aside }: { children: string; aside?: string }) {
   return (
-    <div className="mb-1.5 flex items-baseline justify-between px-2.5">
+    <div className="rail-hide mb-1.5 flex items-baseline justify-between px-2.5">
       <p className="meta-label">{children}</p>
       {aside ? <span className="font-mono text-[0.75rem] text-faint">{aside}</span> : null}
     </div>
@@ -149,6 +163,7 @@ function SidebarBody({
   onNavigate,
   onClose,
   onOpenPalette,
+  onToggleRail,
   layoutPrefix,
 }: {
   me: MeResponse;
@@ -159,6 +174,7 @@ function SidebarBody({
   onNavigate?: () => void;
   onClose?: () => void;
   onOpenPalette: () => void;
+  onToggleRail?: () => void;
   layoutPrefix: string;
 }) {
   const org = "name" in me.organization ? me.organization.name : "Organization";
@@ -181,46 +197,65 @@ function SidebarBody({
   const aiOnline = Boolean(meta?.ai_service?.status && meta.ai_service.status !== "unavailable");
 
   return (
-    <div className="flex h-full flex-col border-r border-line bg-shell">
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-4">
+    <div className="relative flex h-full flex-col overflow-hidden border-r border-line bg-shell">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-accent/25"
+      />
+      <div className="rail-center relative flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
         <Link href="/app" aria-label="LeKnowde dashboard" className="focus-ring rounded-[6px]">
-          <Logo size={24} />
+          <span className="rail-hide">
+            <Logo size={24} />
+          </span>
+          <span className="rail-only">
+            <Logo size={26} showWordmark={false} />
+          </span>
         </Link>
         {onClose ? (
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-faint transition-colors hover:bg-raised hover:text-ink lg:hidden"
+            className="tap-target inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-faint transition-colors hover:bg-raised hover:text-ink lg:hidden"
             aria-label="Close navigation"
           >
             <X className="h-4 w-4" />
+          </button>
+        ) : onToggleRail ? (
+          <button
+            type="button"
+            onClick={onToggleRail}
+            aria-label="Collapse sidebar"
+            title="Collapse sidebar ( [ )"
+            className="rail-hide press inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-faint transition-colors hover:bg-raised hover:text-ink"
+          >
+            <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
           </button>
         ) : (
           <span className="chip">v1</span>
         )}
       </div>
 
-      <div className="shrink-0 px-2.5 pt-2.5">
+      <div className="relative shrink-0 px-2.5 pt-2.5">
         <Link
           href="/app/workspaces"
           onClick={onNavigate}
           title={orgLooksLikeEmail ? workspaceLabel : org}
-          className="group flex items-center gap-2.5 rounded-[7px] border border-line bg-canvas px-2.5 py-2 transition-colors duration-150 hover:border-line-strong"
+          className="rail-center tap-target group flex items-center gap-2.5 rounded-[8px] border border-line bg-canvas/80 px-2.5 py-2 shadow-[inset_0_1px_0_rgb(255_255_255/0.03)] transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-card"
         >
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[5px] border border-line bg-raised text-[0.75rem] font-semibold text-accent">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[6px] border border-accent/25 bg-accent/15 text-[0.75rem] font-semibold text-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]">
             {initials(workspaceLabel)}
           </span>
-          <span className="min-w-0 flex-1">
+          <span className="rail-hide min-w-0 flex-1">
             <span className="block truncate text-[0.8125rem] font-medium leading-tight text-ink">
               {workspaceLabel}
             </span>
             <span className="mt-0.5 block truncate text-[0.75rem] leading-tight text-faint">{workspaceMeta}</span>
           </span>
-          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden="true" />
+          <ChevronsUpDown className="rail-hide h-3.5 w-3.5 shrink-0 text-faint transition-colors group-hover:text-muted" aria-hidden="true" />
         </Link>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-2 py-3" aria-label="Main">
+      <nav className="no-scrollbar relative flex-1 overflow-y-auto px-2 py-3" aria-label="Main">
         <NavGroupLabel aside={String(workspaceCount).padStart(2, "0")}>Workspace</NavGroupLabel>
         <div className="space-y-0.5">
           {primaryNav.map((item) => {
@@ -240,7 +275,7 @@ function SidebarBody({
           })}
         </div>
 
-        <div className="mt-5">
+        <div className="rail-hide mt-5">
           <div className="mb-1.5 flex items-center justify-between px-2.5">
             <p className="meta-label">Spaces</p>
             <Link
@@ -258,9 +293,15 @@ function SidebarBody({
                 key={workspace.id}
                 href={`/app/repositories?workspace=${workspace.id}`}
                 onClick={onNavigate}
-                className="group flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-[5px] text-[0.8125rem] text-muted transition-colors duration-150 hover:bg-raised/55 hover:text-ink"
+                className="tap-target group flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-[5px] text-[0.8125rem] text-muted transition-colors duration-150 hover:bg-raised/55 hover:text-ink"
               >
-                <span className="truncate">{workspace.name}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 shrink-0 rounded-[2px] bg-line-strong transition-colors group-hover:bg-accent"
+                  />
+                  <span className="truncate">{workspace.name}</span>
+                </span>
                 <span className="shrink-0 tabular font-mono text-[0.75rem] text-faint">
                   {workspace.repository_count}
                 </span>
@@ -303,31 +344,54 @@ function SidebarBody({
         </div>
       </nav>
 
-      <div className="shrink-0 space-y-2 border-t border-line p-2.5">
+      <div className="relative shrink-0 space-y-2 border-t border-line p-2.5">
         <button
           type="button"
           onClick={onOpenPalette}
-          className="group flex w-full items-center gap-2 rounded-[6px] border border-line bg-canvas px-2.5 py-1.5 text-left transition-colors duration-150 hover:border-line-strong"
+          data-tip="Search  ⌘K"
+          data-tip-side="right"
+          className="rail-center group flex w-full items-center gap-2 rounded-[6px] border border-line bg-canvas/80 px-2.5 py-1.5 text-left transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-card"
         >
           <Command className="h-3.5 w-3.5 shrink-0 text-faint transition-colors group-hover:text-accent" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-[0.75rem] text-muted">Search everything</span>
-          <span className="kbd">⌘K</span>
+          <span className="rail-hide min-w-0 flex-1 truncate text-[0.75rem] text-muted">Search everything</span>
+          <span className="rail-hide kbd">⌘K</span>
         </button>
-        <div className="flex items-center justify-between px-1 font-mono text-[0.75rem] text-faint">
-          <span className="inline-flex items-center gap-1.5">
+        {onToggleRail ? (
+          <button
+            type="button"
+            onClick={onToggleRail}
+            aria-label="Expand sidebar"
+            data-tip="Expand  ["
+            data-tip-side="right"
+            className="rail-only press h-8 w-full items-center justify-center rounded-[6px] text-faint transition-colors hover:bg-raised hover:text-ink"
+          >
+            <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : null}
+        <div className="rail-center flex items-center justify-between px-1 font-mono text-[0.75rem] text-faint">
+          <span className="inline-flex items-center gap-1.5" title={apiOnline ? "API online" : "API unreachable"}>
             <span
               aria-hidden="true"
-              className={cn("h-1.5 w-1.5 rounded-full", apiOnline ? "bg-success" : "bg-danger")}
+              className={cn("h-1.5 w-1.5 rounded-full", apiOnline ? "live-dot bg-success" : "bg-danger")}
             />
-            API
+            <span className="rail-hide">API</span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="rail-hide inline-flex items-center gap-1.5">
             <span
               aria-hidden="true"
-              className={cn("h-1.5 w-1.5 rounded-full", aiOnline ? "bg-success" : "bg-warning")}
+              className={cn("h-1.5 w-1.5 rounded-full", aiOnline ? "live-dot bg-success" : "bg-warning")}
             />
             {aiOnline ? "AI linked" : "AI offline"}
           </span>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event("lk-shortcuts"))}
+            aria-label="Keyboard shortcuts"
+            title="Keyboard shortcuts ( ? )"
+            className="rail-hide inline-flex h-5 w-5 items-center justify-center rounded-[4px] text-faint transition-colors hover:bg-raised hover:text-ink"
+          >
+            <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
         </div>
       </div>
     </div>
@@ -351,7 +415,21 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
   const reduce = useReducedMotionSafe();
+
+  const toggleRail = useCallback(() => {
+    const root = document.documentElement;
+    const collapsed = root.getAttribute("data-sidebar") === "collapsed";
+    if (collapsed) root.removeAttribute("data-sidebar");
+    else root.setAttribute("data-sidebar", "collapsed");
+    try {
+      localStorage.setItem("lk-sidebar", collapsed ? "expanded" : "collapsed");
+    } catch {
+      /* storage may be unavailable */
+    }
+  }, []);
+  const openPalette = useCallback(() => setPaletteOpen(true), []);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -377,24 +455,71 @@ export function AppShell({
 
   useEffect(() => {
     if (!mobileOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    document.body.style.overflow = "hidden";
+
+    const focusables = () =>
+      Array.from(
+        drawerRef.current?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      );
+
+    const first = focusables()[0];
+    first?.focus();
+
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileOpen(false);
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusables();
+      const firstItem = items[0];
+      const lastItem = items[items.length - 1];
+      if (!firstItem || !lastItem) return;
+      if (event.shiftKey && document.activeElement === firstItem) {
+        event.preventDefault();
+        lastItem.focus();
+      } else if (!event.shiftKey && document.activeElement === lastItem) {
+        event.preventDefault();
+        firstItem.focus();
+      }
     };
+
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKey);
+      previous?.focus();
+    };
   }, [mobileOpen]);
 
+  const workspaceLabel =
+    workspaces.length === 0
+      ? "No workspace"
+      : workspaces.length === 1
+        ? workspaces[0]?.name ?? "Workspace"
+        : "All workspaces";
+
   return (
-    <div className="min-h-screen bg-canvas">
+    <ToastProvider>
+    <div className="relative min-h-screen">
+      <div className="ambient" aria-hidden="true" />
+      <Suspense fallback={null}>
+        <RouteProgress />
+      </Suspense>
+      <KeyboardLayer onPalette={openPalette} onToggleSidebar={toggleRail} />
       <CommandPalette workspaces={workspaces} open={paletteOpen} onOpenChange={setPaletteOpen} />
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[15.5rem] lg:block xl:w-[16.5rem]">
+      <aside className="rail rail-width fixed inset-y-0 left-0 z-40 hidden lg:block">
         <SidebarBody
           me={me}
           workspaces={workspaces}
           unread={unread}
           pathname={pathname}
           meta={meta}
-          onOpenPalette={() => setPaletteOpen(true)}
+          onOpenPalette={openPalette}
+          onToggleRail={toggleRail}
           layoutPrefix="desktop"
         />
       </aside>
@@ -403,7 +528,7 @@ export function AppShell({
         {mobileOpen ? (
           <div className="fixed inset-0 z-50 lg:hidden">
             <motion.div
-              className="absolute inset-0 bg-black/60"
+              className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -412,6 +537,7 @@ export function AppShell({
               aria-hidden="true"
             />
             <motion.aside
+              ref={drawerRef}
               className="absolute inset-y-0 left-0 w-[16.5rem]"
               initial={reduce ? { opacity: 1 } : { x: "-100%" }}
               animate={reduce ? { opacity: 1 } : { x: 0 }}
@@ -439,11 +565,11 @@ export function AppShell({
         ) : null}
       </AnimatePresence>
 
-      <div className="lg:pl-[15.5rem] xl:pl-[16.5rem]">
+      <div className="rail-offset">
         <header
           className={cn(
-            "sticky top-0 z-30 border-b bg-canvas transition-colors duration-200",
-            scrolled ? "border-line" : "border-line/70",
+            "glass sticky top-0 z-30 border-b transition-[border-color,box-shadow] duration-300",
+            scrolled ? "border-line shadow-[0_10px_30px_-24px_rgb(0_0_0/0.6)]" : "border-line/50",
           )}
         >
           <div className="mx-auto flex h-14 w-full max-w-[112rem] items-center gap-3 px-4 sm:px-6 lg:px-8">
@@ -452,10 +578,19 @@ export function AppShell({
                 type="button"
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open navigation"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-line text-muted transition-colors duration-150 hover:border-line-strong hover:text-ink lg:hidden"
+                className="tap-target inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-line text-muted transition-colors duration-150 hover:border-line-strong hover:text-ink lg:hidden"
               >
                 <Menu className="h-4 w-4" />
               </button>
+              <Link
+                href="/app/workspaces"
+                className="tap-target flex min-w-0 items-center gap-1.5 rounded-[6px] px-1 text-[0.8125rem] font-medium text-muted transition-colors hover:text-ink sm:hidden"
+              >
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-[4px] border border-line bg-shell text-[0.75rem] font-semibold text-accent">
+                  {initials(workspaceLabel)}
+                </span>
+                <span className="max-w-[8.5rem] truncate">{workspaceLabel}</span>
+              </Link>
               <Breadcrumbs pathname={pathname} />
             </div>
 
@@ -463,11 +598,11 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
-                className="group flex h-8 w-full max-w-md items-center gap-2 rounded-[6px] border border-line bg-shell px-2.5 text-left transition-colors duration-150 hover:border-line-strong"
+                className="group flex h-8 w-full max-w-md items-center gap-2 rounded-[7px] border border-line bg-shell/70 px-2.5 text-left shadow-[inset_0_1px_0_rgb(255_255_255/0.03)] transition-[border-color,box-shadow,background-color] duration-200 hover:border-line-strong hover:bg-shell hover:shadow-card"
               >
-                <Search className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden="true" />
+                <Search className="h-3.5 w-3.5 shrink-0 text-faint transition-colors group-hover:text-accent" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-faint">
-                  Search repositories, files, symbols
+                  Search, jump or run a command
                 </span>
                 <span className="kbd">⌘K</span>
               </button>
@@ -478,18 +613,18 @@ export function AppShell({
                 type="button"
                 onClick={() => setPaletteOpen(true)}
                 aria-label="Search"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-muted transition-colors duration-150 hover:bg-raised hover:text-ink md:hidden"
+                className="tap-target inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-muted transition-colors duration-150 hover:bg-raised hover:text-ink md:hidden"
               >
                 <Search className="h-4 w-4" />
               </button>
               <Link
                 href="/app/notifications"
                 aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}
-                className="relative inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-muted transition-colors duration-150 hover:bg-raised hover:text-ink"
+                className="tap-target relative inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-muted transition-colors duration-150 hover:bg-raised hover:text-ink"
               >
                 <Bell className="h-4 w-4" />
                 {unread > 0 ? (
-                  <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-accent ring-2 ring-canvas" />
+                  <span className="live-dot absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-accent ring-2 ring-canvas" />
                 ) : null}
               </Link>
               <ThemeToggle />
@@ -504,5 +639,6 @@ export function AppShell({
         </main>
       </div>
     </div>
+    </ToastProvider>
   );
 }

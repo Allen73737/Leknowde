@@ -7,9 +7,9 @@ type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
   primary:
-    "bg-accent text-accent-fg border border-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] hover:brightness-[1.05] active:brightness-95 disabled:opacity-50",
+    "bg-accent text-accent-fg border border-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] hover:brightness-[1.05] active:brightness-95 disabled:opacity-50",
   secondary:
-    "bg-raised text-ink border border-line hover:border-line-strong hover:bg-raised/75 disabled:opacity-50",
+    "bg-raised text-ink border border-line shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] hover:border-line-strong hover:bg-raised/85 disabled:opacity-50",
   ghost:
     "bg-transparent text-muted border border-transparent hover:bg-raised hover:text-ink disabled:opacity-50",
   danger:
@@ -26,7 +26,7 @@ const sizes: Record<Size, string> = {
 
 export function buttonStyles(variant: Variant = "primary", size: Size = "md", className?: string): string {
   return cn(
-    "inline-flex select-none items-center justify-center font-semibold tracking-[-0.005em] transition-[background-color,border-color,color,filter,box-shadow,opacity] duration-150 focus-ring disabled:pointer-events-none disabled:cursor-not-allowed",
+    "press inline-flex select-none items-center justify-center whitespace-nowrap font-semibold tracking-[-0.005em] transition-[background-color,border-color,color,filter,box-shadow,opacity,transform] duration-200 ease-smooth focus-ring disabled:pointer-events-none disabled:cursor-not-allowed",
     variants[variant],
     sizes[size],
     className,

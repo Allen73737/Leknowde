@@ -32,7 +32,7 @@ const config: Config = {
       },
       // One deliberate scale, tuned for readability first.
       fontSize: {
-        "2xs": ["0.6875rem", { lineHeight: "1rem", letterSpacing: "0.02em" }],
+        "2xs": ["0.75rem", { lineHeight: "1.05rem", letterSpacing: "0.02em" }],
         xs: ["0.875rem", { lineHeight: "1.45rem" }],
         sm: ["0.9375rem", { lineHeight: "1.55rem" }],
         base: ["1.0625rem", { lineHeight: "1.7rem" }],

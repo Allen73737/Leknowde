@@ -1,16 +1,34 @@
 import Link from "next/link";
-import { ArrowRight, Clock, FileCode2, GitCommitHorizontal, Info, Server, ShieldCheck } from "lucide-react";
+import {
+  ArrowRight,
+  Boxes,
+  Clock,
+  FileCode2,
+  GitCommitHorizontal,
+  Info,
+  Server,
+  ShieldCheck,
+} from "lucide-react";
 
 import { ApiErrorNote, NotIndexedNotice } from "@/components/app/error-note";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, MetricBand } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { SignalSpine, type SignalTone } from "@/components/ui/signal";
 import { getRepositoryBundle } from "@/lib/app-data";
 import { formatDate, formatDateTime, formatNumber, languageColor } from "@/lib/format";
 import { safeGet } from "@/lib/server-api";
 import type { DependenciesResponse, HealthResponse, OverviewResponse } from "@/lib/types";
 
 export const metadata = { title: "Overview" };
+
+const severityTones: Record<string, SignalTone> = {
+  critical: "danger",
+  high: "warning",
+  medium: "accent",
+  low: "neutral",
+  info: "neutral",
+};
 
 export default async function RepositoryOverviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -39,7 +57,14 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
   const summary = health.data?.summary;
   const scoreTone =
     summary && summary.score < 60 ? "text-danger" : summary && summary.score < 80 ? "text-warning" : "text-success";
-  const fanIn = (dependencies.data?.summary.top_files ?? []).filter((file) => file.in_degree > 0).slice(0, 5);
+  const fanIn = (dependencies.data?.summary.top_files ?? []).filter((file) => file.in_degree > 0).slice(0, 6);
+  const severitySegments = ["critical", "high", "medium", "low", "info"]
+    .map((severity) => ({
+      label: severity,
+      value: summary?.by_severity?.[severity] ?? 0,
+      tone: severityTones[severity] ?? "neutral",
+    }))
+    .filter((segment) => segment.value > 0);
 
   return (
     <div className="space-y-5">
@@ -69,11 +94,11 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
         ]}
       />
 
-      <div className="grid items-start gap-5 lg:grid-cols-3">
-        <Card className="flex flex-col">
+      <div className="grid gap-5 lg:grid-cols-2 lg:items-start xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.85fr)]">
+        <Card>
           <CardHeader
             title="Composition"
-            description="Languages detected in the index."
+            description="Languages detected in the index, not vendor brand colours."
             icon={<FileCode2 className="h-4 w-4" aria-hidden="true" />}
             action={<Badge>{branch}</Badge>}
           />
@@ -81,7 +106,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
             {languages.length === 0 ? (
               <p className="text-[0.875rem] text-faint">No language metadata was recorded.</p>
             ) : (
-              languages.slice(0, 6).map(([language, count]) => (
+              languages.slice(0, 7).map(([language, count]) => (
                 <div key={language}>
                   <div className="mb-1 flex items-center justify-between text-[0.8125rem]">
                     <span className="flex min-w-0 items-center gap-1.5 text-ink">
@@ -94,9 +119,9 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
                     </span>
                     <span className="tabular shrink-0 text-[0.75rem] text-faint">{count}</span>
                   </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-raised">
+                  <div className="h-1 overflow-hidden rounded-[1px] bg-raised">
                     <div
-                      className="bar-in h-full rounded-full"
+                      className="bar-in h-full"
                       style={{ width: `${(count / maxLanguage) * 100}%`, backgroundColor: languageColor(language) }}
                     />
                   </div>
@@ -105,13 +130,16 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
             )}
           </div>
           {fanIn.length > 0 ? (
-            <div className="mt-auto border-t border-line px-5 py-3">
-              <p className="text-[0.75rem] font-medium text-faint">
-                Most imported files
-              </p>
-              <ul className="mt-1.5">
+            <div className="border-t border-line px-5 py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-[0.75rem] font-medium uppercase tracking-[0.1em] text-faint">
+                  Most imported files
+                </p>
+                <span className="font-mono text-[0.75rem] text-faint">in-degree</span>
+              </div>
+              <ul className="mt-1.5 grid gap-x-5 sm:grid-cols-2">
                 {fanIn.map((file) => (
-                  <li key={file.path} className="flex items-baseline justify-between gap-3 py-1">
+                  <li key={file.path} className="flex items-baseline justify-between gap-3 border-b border-line/60 py-1 last:border-0">
                     <Link
                       href={`/app/repositories/${id}/explorer?path=${encodeURIComponent(file.path)}`}
                       className="min-w-0 truncate font-mono text-[0.75rem] text-muted transition-colors hover:text-accent"
@@ -126,36 +154,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
           ) : null}
         </Card>
 
-        <Card className="flex flex-col">
-          <CardHeader
-            title="Detected surface"
-            description="Route declarations and client call sites."
-            icon={<Server className="h-4 w-4" aria-hidden="true" />}
-            action={<Badge>{stats.apis}</Badge>}
-          />
-          {endpoints.length === 0 ? (
-            <p className="px-5 py-10 text-center text-[0.875rem] text-faint">
-              No HTTP endpoints were detected. This may be a library rather than a service.
-            </p>
-          ) : (
-            <ul className="max-h-64 divide-y divide-line overflow-y-auto">
-              {endpoints.map((endpoint) => (
-                <li
-                  key={endpoint}
-                  className="break-all px-5 py-2 font-mono text-[0.75rem] leading-relaxed text-muted transition-colors hover:bg-raised/30"
-                >
-                  {endpoint}
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-auto border-t border-line px-5 py-2.5 text-[0.75rem] leading-relaxed text-faint">
-            Resolved from declarations and client call sites. No traffic, latency or runtime behaviour is
-            inferred.
-          </p>
-        </Card>
-
-        <Card className="flex flex-col">
+        <Card>
           <CardHeader
             title="Health signals"
             description="Deductions from the latest deterministic scan."
@@ -173,6 +172,17 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
                 <p className={`tabular mt-2 font-mono text-[0.75rem] ${scoreTone}`}>
                   {summary.score} / 100 · {summary.findings} {summary.findings === 1 ? "finding" : "findings"}
                 </p>
+
+                {severitySegments.length > 0 ? (
+                  <div className="mt-3.5">
+                    <SignalSpine
+                      shortLabel="Findings by severity"
+                      segments={severitySegments}
+                      legend
+                    />
+                  </div>
+                ) : null}
+
                 {summary.penalties?.length ? (
                   <ul className="mt-3 space-y-1.5">
                     {summary.penalties.slice(0, 3).map((penalty) => (
@@ -188,7 +198,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
                   <p className="mt-3 text-[0.8125rem] text-faint">No deductions were recorded.</p>
                 )}
               </div>
-              <div className="mt-auto border-t border-line px-5 py-3">
+              <div className="border-t border-line px-5 py-3">
                 <p className="flex items-center gap-1.5 text-[0.75rem] text-faint">
                   <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span className="truncate">
@@ -210,7 +220,60 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
             </p>
           )}
         </Card>
+
+        <Card className="lg:col-span-2 xl:col-span-1">
+          <CardHeader
+            title="Index facts"
+            description="Counts from the stored index."
+            icon={<Boxes className="h-4 w-4" aria-hidden="true" />}
+          />
+          <dl className="grid grid-cols-2 gap-x-5 gap-y-2.5 px-5 py-4 sm:grid-cols-4 xl:grid-cols-2">
+            {[
+              ["Branch", branch],
+              ["Files", formatNumber(stats.files)],
+              ["Lines", formatNumber(stats.lines)],
+              ["Nodes", formatNumber(stats.nodes)],
+              ["Edges", formatNumber(stats.edges)],
+              ["Chunks", formatNumber(stats.chunks)],
+              ["Tests", formatNumber(stats.tests)],
+              ["APIs", formatNumber(stats.apis)],
+            ].map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-[0.75rem] text-faint">{label}</dt>
+                <dd className="tabular mt-0.5 truncate font-mono text-[0.8125rem] text-ink">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="border-t border-line px-5 py-2.5 font-mono text-[0.75rem] text-faint">
+            {repository.parser_mode || "parser not reported"} · {stats.disk_bytes ? `${(stats.disk_bytes / 1024).toFixed(0)} KB` : "size not reported"}
+          </p>
+        </Card>
       </div>
+
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Detected surface"
+          description="Route declarations and client call sites. No traffic or runtime behaviour is inferred."
+          icon={<Server className="h-4 w-4" aria-hidden="true" />}
+          action={<Badge>{endpoints.length}</Badge>}
+        />
+        {endpoints.length === 0 ? (
+          <p className="px-5 py-10 text-center text-[0.875rem] text-faint">
+            No HTTP endpoints were detected. This may be a library rather than a service.
+          </p>
+        ) : (
+          <ul className="grid max-h-80 grid-cols-1 gap-px overflow-y-auto bg-line sm:grid-cols-2 xl:grid-cols-3">
+            {endpoints.map((endpoint) => (
+              <li
+                key={endpoint}
+                className="break-all bg-surface px-4 py-2 font-mono text-[0.75rem] leading-relaxed text-muted transition-colors hover:bg-raised/30"
+              >
+                {endpoint}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
 
       <Card className="overflow-hidden">
         <CardHeader

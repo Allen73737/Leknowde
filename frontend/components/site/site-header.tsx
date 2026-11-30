@@ -23,7 +23,7 @@ export function SiteHeader() {
   const reduce = useReducedMotionSafe();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-canvas">
+    <header className="glass sticky top-0 z-40 border-b border-line/70">
       <div className="container-wide flex h-16 items-center justify-between gap-6">
         <div className="flex min-w-0 items-center gap-9">
           <Link

@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
 import { apiClient, apiPost } from "@/lib/client-api";
 import { cn, formatNumber, languageColor, relativeTime } from "@/lib/format";
 import type {
@@ -211,7 +212,7 @@ export function RepositoryBrowser({
                       style={{ backgroundColor: languageColor(repository.language) }}
                     />
                     <span className="truncate">{workspaceName}</span>
-                    <span className="text-line-strong" aria-hidden="true">
+                    <span className="text-faint" aria-hidden="true">
                       /
                     </span>
                     <span className="shrink-0 font-mono text-[0.75rem] text-faint">
@@ -264,6 +265,7 @@ function ConnectPanel({
   defaultWorkspace?: string;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [workspaceID, setWorkspaceID] = useState(defaultWorkspace ?? workspaces[0]?.id ?? "");
   const [provider, setProvider] = useState<"github" | "gitlab">("github");
   const [token, setToken] = useState("");
@@ -289,6 +291,12 @@ function ConnectPanel({
       setProviderRepos(list.repositories);
       if (list.repositories.length === 0) {
         setError("The token is valid, but the provider returned no repositories.");
+      } else {
+        toast.push({
+          tone: "success",
+          title: `${provider} token verified`,
+          description: `${list.repositories.length} repositories available as ${result.account}.`,
+        });
       }
       router.refresh();
     } catch (cause) {
@@ -323,6 +331,12 @@ function ConnectPanel({
         private: repo?.private ?? false,
         html_url: repo?.html_url ?? "",
         external_id: repo?.external_id ?? "",
+      });
+      toast.push({
+        tone: "neutral",
+        title: "Repository added",
+        description: "Indexing job queued. Progress appears in the repository header.",
+        link: { label: "Open repository", href: `/app/repositories/${result.repository.id}` },
       });
       router.push(`/app/repositories/${result.repository.id}`);
       router.refresh();

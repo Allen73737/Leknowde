@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
 import { apiDelete, apiPatch, apiPost } from "@/lib/client-api";
 import { formatDate, plural } from "@/lib/format";
 import type { Member, Repository, Workspace } from "@/lib/types";
@@ -35,6 +36,7 @@ export interface WorkspaceBundle {
 
 export function WorkspaceManager({ initial }: { initial: WorkspaceBundle[] }) {
   const router = useRouter();
+  const toast = useToast();
   const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(initial.length === 0);
   const [name, setName] = useState("");
@@ -52,6 +54,7 @@ export function WorkspaceManager({ initial }: { initial: WorkspaceBundle[] }) {
       setName("");
       setDescription("");
       setNotice("Workspace created.");
+      toast.push({ tone: "success", title: "Workspace created", description: "Invite members from the card below." });
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create the workspace.");
@@ -148,6 +151,7 @@ export function WorkspaceManager({ initial }: { initial: WorkspaceBundle[] }) {
 
 function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
   const router = useRouter();
+  const toast = useToast();
   const { workspace, repositories, members } = bundle;
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -167,6 +171,7 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
       await apiPatch(`/workspaces/${workspace.id}`, { name: name.trim(), description: description.trim() });
       setEditing(false);
       setNotice("Workspace updated.");
+      toast.push({ tone: "success", title: "Workspace updated" });
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not update the workspace.");
@@ -184,6 +189,7 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
       await apiPost(`/workspaces/${workspace.id}/members`, { email: email.trim(), role });
       setEmail("");
       setNotice("Member added. They must already have a LeKnowde account.");
+      toast.push({ tone: "success", title: "Member added", description: "They must already have a LeKnowde account." });
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add the member.");
@@ -197,6 +203,7 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
     setError("");
     try {
       await apiDelete(`/workspaces/${workspace.id}/members/${member.user_id}`);
+      toast.push({ tone: "neutral", title: "Member removed", description: member.name });
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not remove the member.");
@@ -211,6 +218,7 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
     setError("");
     try {
       await apiDelete(`/workspaces/${workspace.id}`);
+      toast.push({ tone: "neutral", title: "Workspace deleted", description: workspace.name });
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not delete the workspace.");

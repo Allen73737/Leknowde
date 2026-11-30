@@ -5,6 +5,7 @@ import { useState } from "react";
 import { FlaskConical } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { apiPost } from "@/lib/client-api";
 import type { Job, Repository } from "@/lib/types";
 
@@ -22,6 +23,7 @@ export function DemoConnectButton({
   className?: string;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -35,6 +37,11 @@ export function DemoConnectButton({
     try {
       const result = await apiPost<{ repository: Repository; job: Job; note: string }>("/repositories/demo", {
         workspace_id: workspaceID,
+      });
+      toast.push({
+        tone: "neutral",
+        title: "Demo repository connected",
+        description: "Bundled fixtures. Indexing starts immediately.",
       });
       router.push(`/app/repositories/${result.repository.id}`);
       router.refresh();

@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InlineNotice } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
 import { apiClient, apiDelete, apiPost } from "@/lib/client-api";
 import { formatDateTime } from "@/lib/format";
 import type { Integration, IntegrationsResponse } from "@/lib/types";
@@ -53,6 +54,7 @@ export function IntegrationManager({
   oauthError?: string;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [integrations, setIntegrations] = useState(initialIntegrations);
   const [token, setToken] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -81,6 +83,7 @@ export function IntegrationManager({
       setToken((current) => ({ ...current, [provider]: "" }));
       await refresh();
       setMessage(`${provider} credentials verified and stored.`);
+      toast.push({ tone: "success", title: `${provider} connected`, description: "Token verified and stored encrypted." });
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The provider rejected the connection.");
@@ -98,6 +101,7 @@ export function IntegrationManager({
       await refresh();
       setConfirming(null);
       setMessage(`${provider} credentials removed for this organization.`);
+      toast.push({ tone: "neutral", title: `${provider} disconnected` });
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not remove the integration.");

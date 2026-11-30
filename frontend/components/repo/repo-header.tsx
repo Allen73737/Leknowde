@@ -19,6 +19,7 @@ import { StatusBadge } from "@/components/repo/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { useToast } from "@/components/ui/toast";
 import { apiClient, apiPost } from "@/lib/client-api";
 import { formatNumber, plural, relativeTime } from "@/lib/format";
 import type { Job, RepoStats, Repository } from "@/lib/types";
@@ -39,14 +40,30 @@ export function RepoHeader({
   latestJob?: Job;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const reduce = useReducedMotionSafe();
   const [job, setJob] = useState<Job | undefined>(latestJob);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [clock, setClock] = useState(() => Date.now());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const active = Boolean(job && ["queued", "running"].includes(job.status));
   const visibleJob = Boolean(job && (active || job.status === "failed"));
+
+  useEffect(() => {
+    if (!active) return;
+    const interval = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [active]);
+
+  const elapsed = (() => {
+    if (!job?.started_at) return "";
+    const seconds = Math.max(0, Math.floor((clock - new Date(job.started_at).getTime()) / 1000));
+    if (seconds < 60) return `${seconds}s`;
+    const minutes = Math.floor(seconds / 60);
+    return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
+  })();
 
   useEffect(() => {
     if (!active || !job) return;
@@ -82,8 +99,15 @@ export function RepoHeader({
     try {
       const result = await apiPost<{ job: Job }>(`/repositories/${repository.id}/index`, {});
       setJob(result.job);
+      toast.push({
+        tone: "neutral",
+        title: "Indexing queued",
+        description: "Progress is shown above the section tabs.",
+      });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not queue indexing.");
+      const message = cause instanceof Error ? cause.message : "Could not queue indexing.";
+      setError(message);
+      toast.push({ tone: "danger", title: "Indexing not queued", description: message });
     } finally {
       setBusy(false);
     }
@@ -102,7 +126,7 @@ export function RepoHeader({
               aria-hidden="true"
             />
             Repositories
-            <span className="text-line-strong">/</span>
+            <span className="text-faint" aria-hidden="true">/</span>
             <span className="font-mono text-[0.75rem] text-muted">{repository.owner}</span>
           </Link>
 
@@ -135,15 +159,15 @@ export function RepoHeader({
                   {repository.default_branch}
                 </span>
                 <span className="tabular">{plural(stats.files, "file")}</span>
-                <span className="text-line-strong" aria-hidden="true">
+                <span className="text-faint" aria-hidden="true">
                   /
                 </span>
                 <span className="tabular">{plural(stats.symbols, "symbol")}</span>
-                <span className="text-line-strong" aria-hidden="true">
+                <span className="text-faint" aria-hidden="true">
                   /
                 </span>
                 <span className="tabular">{formatNumber(stats.edges)} edges</span>
-                <span className="text-line-strong" aria-hidden="true">
+                <span className="text-faint" aria-hidden="true">
                   /
                 </span>
                 <span className="font-mono text-[0.75rem] text-faint">
@@ -196,7 +220,11 @@ export function RepoHeader({
             transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
             className="overflow-hidden"
           >
-            <div className="rounded-[7px] border border-line bg-shell px-3 py-2.5">
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-[7px] border border-line bg-shell px-3 py-2.5"
+            >
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <span className="flex min-w-0 items-center gap-2 text-[0.8125rem]">
                   {active ? (
@@ -211,7 +239,14 @@ export function RepoHeader({
                 </span>
                 <span className="tabular shrink-0 font-mono text-[0.75rem] text-faint">
                   {job
-                    ? `${job.files_processed}/${job.files_total} files · ${job.progress}%`
+                    ? [
+                        `${job.files_processed}/${job.files_total} files`,
+                        `${job.progress}%`,
+                        active && elapsed ? `${elapsed} elapsed` : null,
+                        job.symbols_found > 0 ? `${job.symbols_found} symbols` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
                     : "request failed"}
                 </span>
               </div>

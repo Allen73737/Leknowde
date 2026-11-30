@@ -1,27 +1,34 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono, Manrope, Sora } from "next/font/google";
+import localFont from "next/font/local";
 
 import "./globals.css";
 
-const sora = Sora({
-  subsets: ["latin"],
+/**
+ * Fonts are self-hosted from the Latin subset so production builds never
+ * depend on a Google Fonts request, and first paint has no third-party DNS.
+ */
+const sora = localFont({
+  src: "./fonts/sora-latin.woff2",
   display: "swap",
   variable: "--font-sora",
-  weight: ["300", "400", "500", "600", "700"],
+  weight: "300 700",
 });
 
-const manrope = Manrope({
-  subsets: ["latin"],
+const manrope = localFont({
+  src: "./fonts/manrope-latin.woff2",
   display: "swap",
   variable: "--font-manrope",
-  weight: ["300", "400", "500", "600", "700", "800"],
+  weight: "300 800",
 });
 
-const plexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
+const plexMono = localFont({
+  src: [
+    { path: "./fonts/plex-mono-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/plex-mono-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/plex-mono-600.woff2", weight: "600", style: "normal" },
+  ],
   display: "swap",
   variable: "--font-plex-mono",
-  weight: ["400", "500", "600"],
 });
 
 export const metadata: Metadata = {
@@ -72,8 +79,17 @@ const themeScript = `
     var stored = localStorage.getItem('lk-theme');
     var theme = stored === 'light' || stored === 'dark' ? stored : 'dark';
     document.documentElement.setAttribute('data-theme', theme);
+    var density = localStorage.getItem('lk-density');
+    document.documentElement.setAttribute(
+      'data-density',
+      density === 'comfortable' ? 'comfortable' : 'compact'
+    );
+    if (localStorage.getItem('lk-sidebar') === 'collapsed') {
+      document.documentElement.setAttribute('data-sidebar', 'collapsed');
+    }
   } catch (e) {
     document.documentElement.setAttribute('data-theme', 'dark');
+    document.documentElement.setAttribute('data-density', 'compact');
   }
 })();
 `;
@@ -83,6 +99,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html
       lang="en"
       data-theme="dark"
+      data-density="compact"
       suppressHydrationWarning
       className={`${sora.variable} ${manrope.variable} ${plexMono.variable}`}
     >

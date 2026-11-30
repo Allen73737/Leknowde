@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Play } from "lucide-react";
 
@@ -7,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
 import { apiPost } from "@/lib/client-api";
 import type { ArchitectureSnapshot } from "@/lib/types";
 
@@ -16,6 +18,8 @@ interface CreateSnapshotButtonProps {
 }
 
 export function CreateSnapshotButton({ repositoryID, branch }: CreateSnapshotButtonProps) {
+  const router = useRouter();
+  const toast = useToast();
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -30,7 +34,8 @@ export function CreateSnapshotButton({ repositoryID, branch }: CreateSnapshotBut
         label: label.trim() || undefined,
       });
       setLabel("");
-      window.location.reload();
+      toast.push({ tone: "success", title: "Snapshot captured", description: label.trim() || branch });
+      router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Snapshot could not be created.");
     } finally {

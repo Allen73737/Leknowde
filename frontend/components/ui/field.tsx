@@ -3,7 +3,7 @@ import type { InputHTMLAttributes, LabelHTMLAttributes, ReactNode, SelectHTMLAtt
 import { cn } from "@/lib/format";
 
 const fieldBase =
-  "w-full rounded-[7px] border border-line bg-surface px-3 text-[0.875rem] text-ink placeholder:text-faint transition-[border-color,box-shadow] duration-150 ease-smooth hover:border-line-strong focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 disabled:cursor-not-allowed disabled:opacity-60";
+  "w-full rounded-[7px] border border-line bg-surface px-3 text-[0.875rem] text-ink placeholder:text-faint transition-[border-color,box-shadow] duration-150 ease-smooth shadow-[inset_0_1px_2px_rgb(0_0_0/0.08)] hover:border-line-strong focus:border-accent/80 focus:bg-canvas/40 focus:outline-none focus:ring-[3px] focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-60";
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(fieldBase, "h-10", className)} {...props} />;
