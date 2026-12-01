@@ -12,7 +12,7 @@ export default async function WorkspacesPage() {
 
   if (!result.data) {
     return (
-      <div className="space-y-5">
+      <div className="space-y-2">
         <SectionHeading title="Workspaces" />
         <ApiErrorNote error={result.error} retryHref="/app/workspaces" />
       </div>
@@ -35,7 +35,7 @@ export default async function WorkspacesPage() {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Access"
         title="Workspaces"

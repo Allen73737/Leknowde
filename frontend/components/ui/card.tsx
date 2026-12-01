@@ -54,7 +54,7 @@ export function CardHeader({
   return (
     <div
       className={cn(
-        "flex items-start justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-3",
+        "flex items-start justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-2.5",
         className,
       )}
     >
@@ -88,7 +88,7 @@ export function CardBody({
   children: ReactNode;
   className?: string;
 }) {
-  return <div className={cn("px-4 py-3.5", className)}>{children}</div>;
+  return <div className={cn("px-4 py-3", className)}>{children}</div>;
 }
 
 export function CardFooter({
@@ -99,7 +99,7 @@ export function CardFooter({
   className?: string;
 }) {
   return (
-    <div className={cn("border-t border-line px-4 py-2.5", className)}>{children}</div>
+    <div className={cn("border-t border-line px-4 py-2", className)}>{children}</div>
   );
 }
 
@@ -121,7 +121,7 @@ export function SectionHeading({
   return (
     <div
       className={cn(
-        "flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between",
+        "flex flex-col gap-3 border-b border-line pb-3.5 sm:flex-row sm:items-end sm:justify-between",
         className,
       )}
     >

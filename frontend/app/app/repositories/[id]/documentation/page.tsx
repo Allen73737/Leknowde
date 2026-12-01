@@ -24,7 +24,7 @@ export default async function DocumentationPage({ params }: { params: Promise<{ 
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Document"
         title="Documentation"

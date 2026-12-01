@@ -53,7 +53,7 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
 
   if (!selection) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-2">
         <SectionHeading
           title="Test impact selection"
           description="Enter repository-relative paths of changed files. LeKnowde walks the static import graph to find the tests that cover them, and returns the exact command to run."
@@ -66,7 +66,7 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
         />
         <Card>
           <CardHeader title="Changed files" icon={<Terminal className="h-4 w-4" aria-hidden="true" />} />
-          <form onSubmit={run} className="px-5 py-4 space-y-3">
+          <form onSubmit={run} className="px-4 py-3 space-y-3">
             <div className="space-y-2">
               <label className="text-[0.75rem] font-medium text-muted">
                 Paths (comma or newline separated)
@@ -93,7 +93,7 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-2">
       <SectionHeading
         title="Test impact selection"
         description={`${formatNumber(selection.selected_tests.length)} test(s) selected for ${formatNumber(selection.changed_files.length)} changed file(s).`}
@@ -121,10 +121,10 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
         ]}
       />
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid gap-2 lg:grid-cols-2">
         <Card className="flex flex-col">
           <CardHeader title="Command to run" icon={<Play className="h-4 w-4" aria-hidden="true" />} />
-          <div className="px-5 py-4">
+          <div className="px-4 py-3">
             <div className="mb-2 text-[0.75rem] font-medium text-faint">{selection.command_rationale}</div>
             <pre className="p-3 rounded border border-line bg-shell text-[0.75rem] font-mono text-ink overflow-x-auto">
               {selection.command || selection.full_suite_command}
@@ -137,7 +137,7 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
 
         <Card className="flex flex-col">
           <CardHeader title="Selected tests" icon={<ScanSearch className="h-4 w-4" aria-hidden="true" />} />
-          <div className="max-h-[52vh] overflow-y-auto px-5 py-4">
+          <div className="max-h-[52vh] overflow-y-auto px-4 py-3">
             {selection.selected_tests.length === 0 ? (
               <p className="text-[0.875rem] text-faint">No tests mapped. Run the full suite.</p>
             ) : (
@@ -153,10 +153,10 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
         </Card>
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid gap-2 lg:grid-cols-2">
         <Card>
           <CardHeader title="Reasoning" description="Each selected test and what it covers, with dependency hops." />
-          <div className="space-y-3 px-5 py-4">
+          <div className="space-y-3 px-4 py-3">
             {selection.reasons.length === 0 ? (
               <p className="text-[0.875rem] text-faint">No reasoning paths recorded.</p>
             ) : (
@@ -178,13 +178,13 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
 
         <Card>
           <CardHeader title="Unmapped source files" description="Changed source files with no direct test reference." />
-          <div className="space-y-2 px-5 py-4">
+          <div className="space-y-2 px-4 py-3">
             {selection.unmapped_files.length === 0 ? (
               <p className="text-[0.875rem] text-faint">Every changed source file maps to at least one test.</p>
             ) : (
               <ul className="divide-y divide-line">
                 {selection.unmapped_files.map((path) => (
-                  <li key={path} className="px-5 py-3">
+                  <li key={path} className="px-4 py-2.5">
                     <p className="font-mono text-[0.8125rem] text-muted truncate">{path}</p>
                   </li>
                 ))}
@@ -196,7 +196,7 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
 
       <Card>
         <CardHeader title="Caveats" />
-        <ul className="space-y-2 px-5 py-4">
+        <ul className="space-y-2 px-4 py-3">
           {selection.caveats.map((caveat) => (
             <li key={caveat} className="flex items-start gap-2 text-[0.875rem] leading-relaxed text-muted">
               <span className="mt-1 h-1 w-1 shrink-0 rounded-full bg-faint" aria-hidden="true" />

@@ -18,7 +18,7 @@ export default async function IntegrationsPage({
 
   if (!result.data) {
     return (
-      <div className="space-y-5">
+      <div className="space-y-2">
         <SectionHeading title="Integrations" />
         <ApiErrorNote error={result.error} retryHref="/app/integrations" />
       </div>
@@ -26,7 +26,7 @@ export default async function IntegrationsPage({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Connections"
         title="Integrations"

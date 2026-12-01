@@ -136,7 +136,7 @@ export function DocumentationStudio({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       <Card>
         <div className="p-4">
           <div className="flex items-center gap-2">
@@ -217,7 +217,7 @@ export function DocumentationStudio({
           />
         </Card>
       ) : (
-      <div className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="grid items-start gap-2 lg:grid-cols-[280px_minmax(0,1fr)]">
         <aside className="rounded-card border border-line bg-surface">
           <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
             <p className="text-[0.75rem] font-semibold uppercase tracking-[0.14em] text-faint">Stored documents</p>
@@ -318,7 +318,7 @@ export function DocumentationStudio({
                   </Button>
                 </div>
               </div>
-              <div className="grid items-start gap-6 px-4 py-5 xl:grid-cols-[minmax(0,1fr)_12rem]">
+              <div className="grid items-start gap-4 px-4 py-3 xl:grid-cols-[minmax(0,1fr)_12rem]">
                 {busy === "generate" ? (
                   <p className="flex items-center gap-2 text-[0.8125rem] text-faint">
                     <LogoLoader size={14} decorative /> Generating from repository facts…

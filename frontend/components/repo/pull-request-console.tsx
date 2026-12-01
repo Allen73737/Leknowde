@@ -74,7 +74,7 @@ export function PullRequestConsole({
 
   if (analysis) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Button
             type="button"
@@ -94,7 +94,7 @@ export function PullRequestConsole({
         </div>
 
         <Card>
-          <div className="flex flex-col gap-4 px-4 py-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex flex-col gap-2 px-4 py-3 lg:flex-row lg:items-start lg:justify-between">
             <div className="min-w-0">
               <p className="eyebrow">Pull request analysis</p>
               <h2 className="mt-1.5 font-display text-base font-semibold text-ink">{analysis.title}</h2>
@@ -115,7 +115,7 @@ export function PullRequestConsole({
           <p className="border-t border-line px-4 py-2.5 font-mono text-[0.75rem] text-faint">{analysis.risk.formula}</p>
         </Card>
 
-        <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+        <div className="grid gap-2 lg:grid-cols-[1.2fr_1fr]">
           <Card>
             <CardHeader
               title="Changed files"
@@ -141,13 +141,13 @@ export function PullRequestConsole({
             </ul>
           </Card>
 
-          <div className="space-y-4">
+          <div className="space-y-2">
             <Card>
               <CardHeader
                 title="Review recommendations"
                 icon={<GitPullRequest className="h-4 w-4" aria-hidden="true" />}
               />
-              <ul className="space-y-2 px-4 py-4">
+              <ul className="space-y-2 px-4 py-3">
                 {analysis.review_recommendations.map((item) => (
                   <li key={item} className="flex items-start gap-2 text-[0.8125rem] leading-relaxed text-muted">
                     <CheckSquare className="mt-0.5 h-3 w-3 shrink-0 text-accent" aria-hidden="true" />
@@ -178,10 +178,10 @@ export function PullRequestConsole({
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
+        <div className="grid gap-2 lg:grid-cols-[1fr_1fr]">
           <Card>
             <CardHeader title="Impact and tests" icon={<ScanSearch className="h-4 w-4" aria-hidden="true" />} />
-            <div className="space-y-3 px-4 py-4">
+            <div className="space-y-3 px-4 py-3">
               <div>
                 <p className="text-[0.75rem] font-semibold uppercase tracking-[0.12em] text-faint">Dependent files</p>
                 <ul className="mt-1 space-y-1">

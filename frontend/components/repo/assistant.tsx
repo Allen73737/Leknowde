@@ -237,7 +237,7 @@ export function Assistant({
           <Badge>retrieval</Badge>
         </div>
 
-        <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div ref={scrollRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
           {loadingHistory ? (
             <p className="flex items-center gap-2.5 text-[0.875rem] text-faint">
               <LogoLoader size={18} decorative /> Loading conversation…

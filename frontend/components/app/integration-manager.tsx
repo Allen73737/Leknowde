@@ -111,7 +111,7 @@ export function IntegrationManager({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       {connectedProvider ? (
         <InlineNotice tone="success" title={`${connectedProvider} connected`}>
           The OAuth exchange completed and the token was stored encrypted. Return to repositories to pick one from the
@@ -135,14 +135,14 @@ export function IntegrationManager({
         </InlineNotice>
       ) : null}
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid gap-2 lg:grid-cols-2">
         {providers.map((provider) => {
           const integration = byProvider.get(provider.id);
           const Icon = provider.icon;
           const isBusy = busy === provider.id;
           return (
-            <section key={provider.id} className="rounded-card border border-line bg-surface">
-              <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-4">
+            <section key={provider.id} className="flex flex-col rounded-card border border-line bg-surface">
+              <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
                 <div className="flex items-start gap-3">
                   <div className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-md border border-line bg-canvas text-ink">
                     <Icon className="h-4 w-4" aria-hidden="true" />
@@ -163,7 +163,7 @@ export function IntegrationManager({
               </div>
 
               {integration ? (
-                <div className="space-y-3 px-4 py-4">
+                <div className="flex flex-1 flex-col gap-3 px-4 py-3">
                   <dl className="grid grid-cols-2 gap-3 text-[0.8125rem]">
                     <div>
                       <dt className="text-[0.75rem] uppercase tracking-[0.1em] text-faint">Account</dt>
@@ -219,7 +219,7 @@ export function IntegrationManager({
                   )}
                 </div>
               ) : (
-                <div className="space-y-3 px-4 py-4">
+                <div className="flex flex-1 flex-col gap-3 px-4 py-3">
                   {provider.id === "github" ? (
                     githubOAuthEnabled ? (
                       <div className="rounded-md border border-line bg-canvas px-3 py-2.5">
@@ -284,7 +284,7 @@ export function IntegrationManager({
                     </a>
                   </div>
 
-                  <p className="rounded border border-line bg-canvas px-2.5 py-2 font-mono text-[0.75rem] leading-relaxed text-faint">
+                  <p className="mt-auto rounded border border-line bg-canvas px-2.5 py-2 font-mono text-[0.75rem] leading-relaxed text-faint">
                     expected scopes: {provider.scopes}
                   </p>
                 </div>
@@ -294,8 +294,8 @@ export function IntegrationManager({
         })}
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <section className="rounded-card border border-line bg-surface px-4 py-4">
+      <div className="grid gap-2 lg:grid-cols-2">
+        <section className="rounded-card border border-line bg-surface px-4 py-3">
           <h2 className="flex items-center gap-2 text-xs font-semibold text-ink">
             <ShieldCheck className="h-4 w-4 text-accent" aria-hidden="true" /> How credentials are handled
           </h2>
@@ -307,7 +307,7 @@ export function IntegrationManager({
           </ul>
         </section>
 
-        <section className="rounded-card border border-line bg-surface px-4 py-4">
+        <section className="rounded-card border border-line bg-surface px-4 py-3">
           <h2 className="flex items-center gap-2 text-xs font-semibold text-ink">
             <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" /> What a connection enables
           </h2>

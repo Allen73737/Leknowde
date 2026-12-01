@@ -157,15 +157,15 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
   }
 
   return (
-    <div className="space-y-4">
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Card>
+    <div className="space-y-2">
+      <div className="grid gap-2 lg:grid-cols-2">
+        <Card className="flex flex-col">
           <CardHeader
             title="Profile"
             description="Your display name and avatar. Email is the sign-in identity and cannot be changed here."
             icon={<UserRound className="h-4 w-4" aria-hidden="true" />}
           />
-          <form onSubmit={saveProfile} className="space-y-3 px-4 py-3.5">
+          <form onSubmit={saveProfile} className="flex flex-1 flex-col gap-3 px-4 py-3">
             <Field label="Display name" htmlFor="profile-name">
               <Input
                 id="profile-name"
@@ -208,19 +208,19 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
                 {profileFeedback.message}
               </InlineNotice>
             ) : null}
-            <Button type="submit" size="sm" loading={profileBusy} disabled={!name.trim()}>
+            <Button type="submit" size="sm" loading={profileBusy} disabled={!name.trim()} className="mt-auto self-start">
               <Save className="h-3.5 w-3.5" aria-hidden="true" /> Save profile
             </Button>
           </form>
         </Card>
 
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader
             title="Preferences"
             description="Stored on your account. The default workspace is a convenience selection, not an access grant."
             icon={<Settings2 className="h-4 w-4" aria-hidden="true" />}
           />
-          <form onSubmit={savePreferences} className="space-y-3 px-4 py-3.5">
+          <form onSubmit={savePreferences} className="flex flex-1 flex-col gap-3 px-4 py-3">
             <Field label="Preferred theme" htmlFor="pref-theme" hint="System follows this device's colour scheme.">
               <Select id="pref-theme" value={theme} onChange={(event) => setTheme(event.target.value)}>
                 <option value="dark">Dark</option>
@@ -251,21 +251,21 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
                 {prefFeedback.message}
               </InlineNotice>
             ) : null}
-            <Button type="submit" size="sm" loading={prefBusy}>
+            <Button type="submit" size="sm" loading={prefBusy} className="mt-auto self-start">
               <Save className="h-3.5 w-3.5" aria-hidden="true" /> Save preferences
             </Button>
           </form>
         </Card>
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Card>
+      <div className="grid gap-2 lg:grid-cols-2">
+        <Card className="flex flex-col">
           <CardHeader
             title="Password"
             description="There is no authenticated password-change endpoint in this build. Use the reset flow."
             icon={<KeyRound className="h-4 w-4" aria-hidden="true" />}
           />
-          <div className="space-y-3 px-4 py-3.5">
+          <div className="flex flex-1 flex-col gap-3 px-4 py-3">
             <p className="text-[0.8125rem] leading-relaxed text-muted">
               A reset token is generated for <span className="font-mono text-ink">{me.user.email}</span>. No email
               provider is configured, so development builds return the token here. In production, wire an email
@@ -287,19 +287,19 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
                 {resetFeedback.message}
               </InlineNotice>
             ) : null}
-            <Button type="button" size="sm" variant="outline" loading={resetBusy} onClick={() => void sendReset()}>
+            <Button type="button" size="sm" variant="outline" loading={resetBusy} onClick={() => void sendReset()} className="mt-auto self-start">
               <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Generate reset token
             </Button>
           </div>
         </Card>
 
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader
             title="Session"
             description="Sessions are bearer tokens stored in an httpOnly cookie by the frontend."
             icon={<AlertTriangle className="h-4 w-4" aria-hidden="true" />}
           />
-          <div className="space-y-3 px-4 py-3.5">
+          <div className="flex flex-1 flex-col gap-3 px-4 py-3">
             <p className="text-[0.8125rem] leading-relaxed text-muted">
               Signing out clears the session cookie and records a logout in the audit log. Tokens are not refreshed
               automatically; when the session expires you are redirected to sign in again.
@@ -308,6 +308,7 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
               type="button"
               size="sm"
               variant="outline"
+              className="mt-auto self-start"
               onClick={async () => {
                 await fetch("/api/session/logout", { method: "POST" }).catch(() => undefined);
                 window.location.assign("/login");
@@ -325,7 +326,7 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
           description="Permanent. Provider tokens and reset tokens are revoked. Repositories in shared workspaces stay available to other members."
           icon={<Trash2 className="h-4 w-4 text-danger" aria-hidden="true" />}
         />
-        <form onSubmit={deleteAccount} className="space-y-3 px-4 py-3.5">
+        <form onSubmit={deleteAccount} className="flex flex-1 flex-col gap-3 px-4 py-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Current password" htmlFor="delete-password">
               <Input

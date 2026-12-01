@@ -212,8 +212,8 @@ export function ReadmeStudio({ repositoryID, initial }: { repositoryID: string; 
   }
 
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
-      <div className="space-y-4">
+    <div className="grid items-start gap-2 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
+      <div className="space-y-2">
         <Card>
           <CardHeader
             title="GitHub About"
@@ -225,7 +225,7 @@ export function ReadmeStudio({ repositoryID, initial }: { repositoryID: string; 
               </Badge>
             }
           />
-          <div className="space-y-4 px-4 py-4">
+          <div className="space-y-2 px-4 py-3">
             <label className="block">
               <span className="mb-1.5 flex items-baseline justify-between gap-2">
                 <span className="text-[0.8125rem] font-medium text-ink">Description</span>
@@ -453,7 +453,7 @@ export function ReadmeStudio({ repositoryID, initial }: { repositoryID: string; 
           </p>
         ) : null}
 
-        <div className="max-h-[calc(100vh-14rem)] min-h-[440px] overflow-y-auto overscroll-contain px-4 py-5">
+        <div className="max-h-[calc(100vh-14rem)] min-h-[440px] overflow-y-auto overscroll-contain px-4 py-3">
           {view === "preview" ? (
             <Markdown content={data.markdown} />
           ) : (

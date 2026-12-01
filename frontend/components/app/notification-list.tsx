@@ -119,7 +119,7 @@ export function NotificationList({ initial }: { initial: Notification[] }) {
             return (
               <li
                 key={notification.id}
-                className={cn("relative px-5 py-5 transition-colors duration-200 hover:bg-raised/30", !notification.read && "bg-accent/[0.035]")}
+                className={cn("relative px-4 py-3.5 transition-colors duration-200 hover:bg-raised/30", !notification.read && "bg-accent/[0.035]")}
               >
                 {!notification.read ? (
                   <span className="absolute inset-y-0 left-0 w-0.5 bg-accent" aria-hidden="true" />

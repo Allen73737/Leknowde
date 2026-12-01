@@ -66,9 +66,9 @@ export function OnboardingPlan({
   const progress = plan.steps.length > 0 ? (completed.size / plan.steps.length) * 100 : 0;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       <Card>
-        <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
               <Compass className="h-4 w-4 text-accent" aria-hidden="true" />
@@ -94,7 +94,7 @@ export function OnboardingPlan({
         </div>
       </Card>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[1.35fr_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2 lg:grid-cols-[1.35fr_1fr]">
         <div className="space-y-3">
           {plan.steps.map((step) => {
             const done = completed.has(step.order);
@@ -161,14 +161,14 @@ export function OnboardingPlan({
           </Card>
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-2">
           <Card>
             <CardHeader
               title="What this system is"
               description="Deterministic summary assembled from indexed structure."
               icon={<BookOpen className="h-4 w-4" aria-hidden="true" />}
             />
-            <div className="space-y-2 px-4 py-4">
+            <div className="space-y-2 px-4 py-3">
               {plan.overview.map((paragraph) => (
                 <p key={paragraph} className="text-[0.8125rem] leading-relaxed text-muted">{paragraph}</p>
               ))}
@@ -177,7 +177,7 @@ export function OnboardingPlan({
 
           <Card>
             <CardHeader title="Architecture notes" icon={<BookOpen className="h-4 w-4" aria-hidden="true" />} />
-            <div className="space-y-2 px-4 py-4">
+            <div className="space-y-2 px-4 py-3">
               {plan.architecture.map((paragraph) => (
                 <p key={paragraph} className="text-[0.8125rem] leading-relaxed text-muted">{paragraph}</p>
               ))}
@@ -216,7 +216,7 @@ export function OnboardingPlan({
 
       <Card>
         <CardHeader title="Indexed facts" description="Raw counts behind the plan." />
-        <div className="grid grid-cols-2 gap-3 px-4 py-4 text-[0.8125rem] sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 px-4 py-3 text-[0.8125rem] sm:grid-cols-3 lg:grid-cols-6">
           <Fact label="Files" value={formatNumber(plan.facts.stats.files)} />
           <Fact label="Symbols" value={formatNumber(plan.facts.stats.symbols)} />
           <Fact label="Lines" value={formatNumber(plan.facts.stats.lines)} />

@@ -902,7 +902,7 @@ body {
   color: var(--ink);
   border-color: var(--line-strong);
 }
-.prose-mineral .doc-outline-link {
+.doc-outline-link {
   display: block;
   border-left: 2px solid var(--line);
   padding: 0.2rem 0 0.2rem 0.65rem;
@@ -913,8 +913,8 @@ body {
     color 150ms ease,
     border-color 150ms ease;
 }
-.prose-mineral .doc-outline-link:hover,
-.prose-mineral .doc-outline-link[data-active="true"] {
+.doc-outline-link:hover,
+.doc-outline-link[data-active="true"] {
   color: var(--ink);
   border-color: var(--accent);
 }

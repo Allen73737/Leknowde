@@ -107,12 +107,12 @@ export function MonacoCode({
       base: "vs",
       inherit: true,
       rules: [
-        { token: "comment", foreground: "617F6B", fontStyle: "italic" },
-        { token: "keyword", foreground: "617F6B" },
-        { token: "string", foreground: "8A7137" },
-        { token: "number", foreground: "8A7137" },
-        { token: "type", foreground: "4F7D60" },
-        { token: "type.identifier", foreground: "4F7D60" },
+        { token: "comment", foreground: "55705F", fontStyle: "italic" },
+        { token: "keyword", foreground: "55705F" },
+        { token: "string", foreground: "7A6229" },
+        { token: "number", foreground: "7A6229" },
+        { token: "type", foreground: "437057" },
+        { token: "type.identifier", foreground: "437057" },
         { token: "identifier", foreground: "18201C" },
       ],
       colors: {

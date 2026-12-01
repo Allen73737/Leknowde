@@ -46,7 +46,7 @@ export function CreateSnapshotButton({ repositoryID, branch }: CreateSnapshotBut
   return (
     <Card>
       <CardHeader title="Create architecture snapshot" description="Captures the current graph, module coupling, APIs and cycles at this commit." />
-      <form onSubmit={create} className="px-5 py-4 space-y-3">
+      <form onSubmit={create} className="px-4 py-3 space-y-3">
         <div className="space-y-2">
           <label className="text-[0.75rem] font-medium text-muted">Label</label>
           <Textarea

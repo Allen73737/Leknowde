@@ -115,7 +115,7 @@ export function RepoHeader({
 
   return (
     <div className="space-y-3.5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <Link
             href="/app/repositories"

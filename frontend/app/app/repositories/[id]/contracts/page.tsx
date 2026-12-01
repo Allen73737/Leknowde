@@ -50,7 +50,7 @@ export default async function ContractsPage({
   const crossRepo = (links ?? []).filter((l) => l.cross_repository);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Change intelligence"
         title="API contracts"
@@ -77,7 +77,7 @@ export default async function ContractsPage({
         ]}
       />
 
-      <div className="grid items-start gap-5 lg:grid-cols-3">
+      <div className="grid gap-2 lg:grid-cols-3">
         <Card className="flex flex-col">
           <CardHeader
             title="Producers (EXPOSES)"
@@ -91,7 +91,7 @@ export default async function ContractsPage({
           ) : (
             <ul className="divide-y divide-line max-h-[64vh] overflow-y-auto">
               {producers.slice(0, 30).map((c) => (
-                <li key={c.id} className="px-5 py-3">
+                <li key={c.id} className="px-4 py-2.5">
                   <div className="flex items-baseline justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-mono text-[0.8125rem] text-ink truncate">
@@ -106,7 +106,7 @@ export default async function ContractsPage({
                 </li>
               ))}
               {producers.length > 30 && (
-                <p className="px-5 py-3 text-[0.8125rem] text-faint">
+                <p className="px-4 py-2.5 text-[0.8125rem] text-faint">
                   {producers.length - 30} more producers not shown.
                 </p>
               )}
@@ -127,7 +127,7 @@ export default async function ContractsPage({
           ) : (
             <ul className="divide-y divide-line max-h-[64vh] overflow-y-auto">
               {consumers.slice(0, 30).map((c) => (
-                <li key={c.id} className="px-5 py-3">
+                <li key={c.id} className="px-4 py-2.5">
                   <div className="flex items-baseline justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-mono text-[0.8125rem] text-ink truncate">
@@ -158,7 +158,7 @@ export default async function ContractsPage({
           ) : (
             <ul className="divide-y divide-line max-h-[64vh] overflow-y-auto">
               {links.slice(0, 30).map((l) => (
-                <li key={`${l.producer_file}-${l.consumer_file}-${l.operation}`} className="px-5 py-3">
+                <li key={`${l.producer_file}-${l.consumer_file}-${l.operation}`} className="px-4 py-2.5">
                   <div className="flex items-baseline justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-mono text-[0.8125rem] text-ink truncate">
@@ -177,7 +177,7 @@ export default async function ContractsPage({
             </ul>
           )}
           {crossRepo.length > 0 && (
-            <div className="mt-auto border-t border-line px-5 py-3">
+            <div className="mt-auto border-t border-line px-4 py-2.5">
               <p className="text-[0.75rem] font-medium text-faint">{crossRepo.length} cross-repository link(s)</p>
               <ul className="mt-1.5 space-y-1">
                 {crossRepo.slice(0, 5).map((l) => (
@@ -193,7 +193,7 @@ export default async function ContractsPage({
         </Card>
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid gap-2 lg:grid-cols-2">
         <Card>
           <CardHeader
             title="Unmatched consumers"
@@ -205,7 +205,7 @@ export default async function ContractsPage({
           ) : (
             <ul className="divide-y divide-line">
               {result.data.unmatched_consumers.slice(0, 12).map((c) => (
-                <li key={c.id} className="px-5 py-3">
+                <li key={c.id} className="px-4 py-2.5">
                   <div className="flex items-baseline justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-mono text-[0.8125rem] text-ink truncate">{c.method} {c.path}</p>
@@ -229,7 +229,7 @@ export default async function ContractsPage({
           ) : (
             <ul className="divide-y divide-line">
               {result.data.orphan_producers.slice(0, 12).map((c) => (
-                <li key={c.id} className="px-5 py-3">
+                <li key={c.id} className="px-4 py-2.5">
                   <div className="flex items-baseline justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-mono text-[0.8125rem] text-ink truncate">{c.method} {c.path}</p>
@@ -246,7 +246,7 @@ export default async function ContractsPage({
       {limitations.length > 0 && (
         <Card>
           <CardHeader title="Limitations" description="Stated explicitly so matches are not over-read." />
-          <ul className="space-y-2.5 px-5 py-4">
+          <ul className="space-y-2.5 px-4 py-3">
             {limitations.map((limitation) => (
               <li key={limitation} className="flex items-start gap-2.5 text-[0.875rem] leading-relaxed text-muted">
                 <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-faint" aria-hidden="true" />

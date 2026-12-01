@@ -69,7 +69,7 @@ export default async function ArchitectureDiffPage({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Change intelligence"
         title="Temporal architecture diff"
@@ -87,7 +87,7 @@ export default async function ArchitectureDiffPage({
         {loadError ? (
             <Card>
               <CardHeader title="Diff unavailable" />
-              <p className="px-5 py-3 text-[0.8125rem] text-muted">{loadError}</p>
+              <p className="px-4 py-2.5 text-[0.8125rem] text-muted">{loadError}</p>
             </Card>
           ) : null}
 
@@ -106,13 +106,13 @@ export default async function ArchitectureDiffPage({
                 ]}
               />
 
-              <div className="grid items-start gap-5 lg:grid-cols-2">
+              <div className="grid gap-2 lg:grid-cols-2">
                 <Card>
                   <CardHeader
                     title="Files"
                     icon={<Activity className="h-4 w-4" aria-hidden="true" />}
                   />
-                  <div className="space-y-3 px-5 py-4">
+                  <div className="space-y-3 px-4 py-3">
                     <div className="flex items-center justify-between gap-3 text-[0.8125rem]">
                       <span className="text-muted">Added</span>
                       <Badge>{formatNumber(diff.added_files.length)}</Badge>
@@ -149,7 +149,7 @@ export default async function ArchitectureDiffPage({
                     title="Cycles"
                     icon={<Clock className="h-4 w-4" aria-hidden="true" />}
                   />
-                  <div className="space-y-3 px-5 py-4">
+                  <div className="space-y-3 px-4 py-3">
                     <div className="flex items-center justify-between gap-3 text-[0.8125rem]">
                       <span className="text-muted">New cycles</span>
                       <Badge tone={diff.new_cycles.length > 0 ? "warning" : "neutral"}>{formatNumber(diff.new_cycles.length)}</Badge>
@@ -169,7 +169,7 @@ export default async function ArchitectureDiffPage({
 
               <Card>
                 <CardHeader title="Module coupling changes" description="Dependencies added, removed or changed between modules." />
-                <div className="space-y-3 px-5 py-4">
+                <div className="space-y-3 px-4 py-3">
                   <div className="grid gap-2 text-[0.75rem]">
                     <div className="flex justify-between">
                       <span className="text-muted">Added</span>
@@ -197,14 +197,14 @@ export default async function ArchitectureDiffPage({
                       </div>
                     ))}
                   {diff.added_module_edges.length === 0 && diff.removed_module_edges.length === 0 && diff.changed_module_edges.length === 0 && (
-                    <p className="px-5 py-3 text-center text-[0.8125rem] text-faint">No module coupling changes.</p>
+                    <p className="px-4 py-2.5 text-center text-[0.8125rem] text-faint">No module coupling changes.</p>
                   )}
                 </div>
               </Card>
 
               <Card>
                 <CardHeader title="API changes" description="Endpoints added or removed between the two snapshots." />
-                <div className="grid gap-3 px-5 py-4">
+                <div className="grid gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <p className="text-[0.7rem] font-medium text-faint">Added ({formatNumber(diff.added_apis.length)})</p>
                     <ul className="space-y-1 mt-1">
@@ -229,7 +229,7 @@ export default async function ArchitectureDiffPage({
               {diff.drift_factors.length > 0 && (
                 <Card>
                   <CardHeader title="Drift factors" description="Each factor adds points to the drift score. Zero-point factors are omitted." />
-                  <div className="space-y-2 px-5 py-4">
+                  <div className="space-y-2 px-4 py-3">
                     {diff.drift_factors.map((factor) => (
                       <div key={factor.label} className="flex items-center justify-between gap-3 text-[0.8125rem]">
                         <span className="min-w-0 truncate">{factor.label}</span>
@@ -245,7 +245,7 @@ export default async function ArchitectureDiffPage({
                 </Card>
               )}
 
-              <div className="space-y-3 px-5 py-4 border-t border-line">
+              <div className="space-y-3 px-4 py-3 border-t border-line">
                 <p className="text-[0.75rem] font-medium text-muted">Summary</p>
                 <ul className="space-y-1.5">
                   {diff.summary.map((line) => (
@@ -259,7 +259,7 @@ export default async function ArchitectureDiffPage({
 
               <Card>
                 <CardHeader title="Limitations" icon={<Info className="h-4 w-4" aria-hidden="true" />} />
-                <ul className="space-y-2 px-5 py-4">
+                <ul className="space-y-2 px-4 py-3">
                   {diff.limitations.map((limitation) => (
                     <li key={limitation} className="flex items-start gap-2.5 text-[0.875rem] leading-relaxed text-muted">
                       <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-faint" aria-hidden="true" />

@@ -45,7 +45,7 @@ export default async function OwnershipPage({
   const { authors, files, modules, hotspots, unowned_hotspots, codeowners, repo_bus_factor, top_author_share, total_touches, commits_with_file_evidence, total_stored_commits, limitations } = result.data;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Change intelligence"
         title="Ownership, hotspots and bus factor"
@@ -62,13 +62,13 @@ export default async function OwnershipPage({
         ]}
       />
 
-      <div className="grid items-start gap-5 lg:grid-cols-3">
+      <div className="grid gap-2 lg:grid-cols-3">
         <Card className="flex flex-col">
           <CardHeader
             title="Top authors"
             icon={<Users className="h-4 w-4" aria-hidden="true" />}
           />
-          <div className="space-y-3 px-5 py-4">
+          <div className="space-y-3 px-4 py-3">
             {authors.length === 0 ? (
               <p className="text-[0.875rem] text-faint">No authors have commit-file evidence yet.</p>
             ) : (
@@ -94,7 +94,7 @@ export default async function OwnershipPage({
             icon={<Activity className="h-4 w-4" aria-hidden="true" />}
             description="Additive score over change frequency, churn, import fan-in, findings and file size."
           />
-          <div className="space-y-2 px-5 py-4">
+          <div className="space-y-2 px-4 py-3">
             {hotspots.length === 0 ? (
               <p className="text-[0.875rem] text-faint">No hotspots detected.</p>
             ) : (
@@ -120,7 +120,7 @@ export default async function OwnershipPage({
             icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />}
             description="Suggested CODEOWNERS entries derived from module ownership."
           />
-          <div className="space-y-2 px-5 py-4">
+          <div className="space-y-2 px-4 py-3">
             {codeowners.length === 0 ? (
               <p className="text-[0.875rem] text-faint">No confident module ownership detected.</p>
             ) : (
@@ -139,7 +139,7 @@ export default async function OwnershipPage({
             )}
           </div>
           {codeowners.length > 0 && (
-            <div className="mt-auto border-t border-line px-5 py-3">
+            <div className="mt-auto border-t border-line px-4 py-2.5">
               <p className="text-[0.75rem] font-medium text-faint">CODEOWNERS</p>
               <pre className="mt-1.5 p-2 rounded border border-line bg-shell text-[0.75rem] font-mono text-muted overflow-x-auto">
                 {codeowners.map((rule) => rule.line).join("\n")}
@@ -149,7 +149,7 @@ export default async function OwnershipPage({
         </Card>
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid gap-2 lg:grid-cols-2">
         <Card>
           <CardHeader
             title="File ownership"
@@ -192,13 +192,13 @@ export default async function OwnershipPage({
 
         <Card>
           <CardHeader title="Unowned hotspots" description="Files with import fan-in but no commit-file evidence — no owner detected." />
-          <div className="space-y-2 px-5 py-4">
+          <div className="space-y-2 px-4 py-3">
             {unowned_hotspots.length === 0 ? (
               <p className="text-[0.875rem] text-faint">None detected.</p>
             ) : (
               <ul className="divide-y divide-line">
                 {unowned_hotspots.map((path) => (
-                  <li key={path} className="px-5 py-3">
+                  <li key={path} className="px-4 py-2.5">
                     <p className="font-mono text-[0.8125rem] text-muted truncate">{path}</p>
                   </li>
                 ))}
@@ -211,7 +211,7 @@ export default async function OwnershipPage({
       {limitations.length > 0 && (
         <Card>
           <CardHeader title="Limitations" description="Stated explicitly so ownership is not over-read." />
-          <ul className="space-y-2.5 px-5 py-4">
+          <ul className="space-y-2.5 px-4 py-3">
             {limitations.map((limitation) => (
               <li key={limitation} className="flex items-start gap-2.5 text-[0.875rem] leading-relaxed text-muted">
                 <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-faint" aria-hidden="true" />

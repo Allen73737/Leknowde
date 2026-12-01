@@ -31,7 +31,7 @@ export default async function AssistantPage({
   const suggestions = onboarding.data?.questions_to_ask_the_codebase ?? [];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Understand"
         title="Repository assistant"

@@ -64,7 +64,7 @@ export function WorkspaceManager({ initial }: { initial: WorkspaceBundle[] }) {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[0.8125rem] text-muted">
           {initial.length === 0
@@ -139,7 +139,7 @@ export function WorkspaceManager({ initial }: { initial: WorkspaceBundle[] }) {
           </p>
         </Card>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-2">
           {initial.map((bundle) => (
             <WorkspaceCard key={bundle.workspace.id} bundle={bundle} />
           ))}
@@ -228,7 +228,7 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
 
   return (
     <Card>
-      <div className="flex flex-col gap-4 border-b border-line px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-2 border-b border-line px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate font-display text-xl font-semibold tracking-[-0.01em] text-ink">
@@ -264,7 +264,7 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
       </div>
 
       {editing ? (
-        <div className="border-b border-line bg-canvas px-5 py-4">
+        <div className="border-b border-line bg-canvas px-4 py-3">
           <div className="grid gap-3 sm:grid-cols-[1fr_1.5fr_auto] sm:items-end">
             <Field label="Name" htmlFor={`name-${workspace.id}`}>
               <Input id={`name-${workspace.id}`} value={name} onChange={(event) => setName(event.target.value)} />
@@ -284,7 +284,7 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
       ) : null}
 
       {open ? (
-        <div className="border-b border-line px-5 py-4">
+        <div className="border-b border-line px-4 py-3">
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-faint" aria-hidden="true" />
             <h3 className="text-[0.9375rem] font-semibold text-ink">Members</h3>
@@ -346,7 +346,7 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
         </div>
       ) : null}
 
-      <div className="px-5 py-4">
+      <div className="px-4 py-3">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-[0.9375rem] font-semibold text-ink">Repositories</h3>
           <Link
@@ -389,13 +389,13 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
       </div>
 
       {error || notice ? (
-        <div className="border-t border-line px-5 py-3">
+        <div className="border-t border-line px-4 py-2.5">
           {error ? <p className="text-[0.8125rem] text-danger">{error}</p> : <p className="text-[0.8125rem] text-success">{notice}</p>}
         </div>
       ) : null}
 
       {workspace.role === "owner" ? (
-        <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3">
+        <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5">
           <p className="text-[0.75rem] leading-relaxed text-faint">
             Deleting a workspace soft-deletes it and hides its repositories for every member.
           </p>

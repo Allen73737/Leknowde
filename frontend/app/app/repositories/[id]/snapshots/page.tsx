@@ -35,7 +35,7 @@ export default async function SnapshotsPage({
   const loadError = result.error;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Change intelligence"
         title="Architecture snapshots"
@@ -51,7 +51,7 @@ export default async function SnapshotsPage({
       {loadError && (
         <Card>
           <CardHeader title="Snapshots unavailable" />
-          <p className="px-5 py-3 text-[0.8125rem] text-muted">{loadError.message}</p>
+          <p className="px-4 py-2.5 text-[0.8125rem] text-muted">{loadError.message}</p>
         </Card>
       )}
 
@@ -85,31 +85,31 @@ export default async function SnapshotsPage({
           <table className="w-full text-left border-collapse border border-line">
             <thead>
               <tr className="border-b border-line">
-                <th className="px-5 py-3 text-[0.75rem] font-medium text-muted">Label</th>
-                <th className="px-5 py-3 text-[0.75rem] font-medium text-muted">Commit</th>
-                <th className="px-5 py-3 text-[0.75rem] font-medium text-muted text-right">Nodes</th>
-                <th className="px-5 py-3 text-[0.75rem] font-medium text-muted text-right">Edges</th>
-                <th className="px-5 py-3 text-[0.75rem] font-medium text-muted text-right">Files</th>
-                <th className="px-5 py-3 text-[0.75rem] font-medium text-muted text-right">Cycles</th>
-                <th className="px-5 py-3 text-[0.75rem] font-medium text-muted text-right">APIs</th>
-                <th className="px-5 py-3 text-[0.75rem] font-medium text-muted">Created</th>
+                <th className="px-4 py-2.5 text-[0.75rem] font-medium text-muted">Label</th>
+                <th className="px-4 py-2.5 text-[0.75rem] font-medium text-muted">Commit</th>
+                <th className="px-4 py-2.5 text-[0.75rem] font-medium text-muted text-right">Nodes</th>
+                <th className="px-4 py-2.5 text-[0.75rem] font-medium text-muted text-right">Edges</th>
+                <th className="px-4 py-2.5 text-[0.75rem] font-medium text-muted text-right">Files</th>
+                <th className="px-4 py-2.5 text-[0.75rem] font-medium text-muted text-right">Cycles</th>
+                <th className="px-4 py-2.5 text-[0.75rem] font-medium text-muted text-right">APIs</th>
+                <th className="px-4 py-2.5 text-[0.75rem] font-medium text-muted">Created</th>
               </tr>
             </thead>
             <tbody>
               {snapshots.map((snap) => (
                 <tr key={snap.id} className="border-b border-line/50 hover:bg-raised/30 transition-colors duration-150">
-                  <td className="px-5 py-3">
+                  <td className="px-4 py-2.5">
                     <a href={`/app/repositories/${id}/snapshots/${snap.id}`} className="text-accent hover:text-ink">
                       {snap.label || "(unlabeled)"}
                     </a>
                   </td>
-                  <td className="px-5 py-3 font-mono text-[0.75rem] text-muted">{snap.commit_sha.slice(0, 8)}</td>
-                  <td className="px-5 py-3 text-[0.75rem] tabular text-muted text-right">{formatNumber(snap.nodes)}</td>
-                  <td className="px-5 py-3 text-[0.75rem] tabular text-muted text-right">{formatNumber(snap.edges)}</td>
-                  <td className="px-5 py-3 text-[0.75rem] tabular text-muted text-right">{formatNumber(snap.files)}</td>
-                  <td className="px-5 py-3 text-[0.75rem] tabular text-muted text-right">{formatNumber(snap.cycles)}</td>
-                  <td className="px-5 py-3 text-[0.75rem] tabular text-muted text-right">{formatNumber(snap.api_producers)}</td>
-                  <td className="px-5 py-3 text-[0.75rem] text-muted">{formatDateTime(snap.created_at)}</td>
+                  <td className="px-4 py-2.5 font-mono text-[0.75rem] text-muted">{snap.commit_sha.slice(0, 8)}</td>
+                  <td className="px-4 py-2.5 text-[0.75rem] tabular text-muted text-right">{formatNumber(snap.nodes)}</td>
+                  <td className="px-4 py-2.5 text-[0.75rem] tabular text-muted text-right">{formatNumber(snap.edges)}</td>
+                  <td className="px-4 py-2.5 text-[0.75rem] tabular text-muted text-right">{formatNumber(snap.files)}</td>
+                  <td className="px-4 py-2.5 text-[0.75rem] tabular text-muted text-right">{formatNumber(snap.cycles)}</td>
+                  <td className="px-4 py-2.5 text-[0.75rem] tabular text-muted text-right">{formatNumber(snap.api_producers)}</td>
+                  <td className="px-4 py-2.5 text-[0.75rem] text-muted">{formatDateTime(snap.created_at)}</td>
                 </tr>
               ))}
               {snapshots.length === 0 && (

@@ -20,7 +20,7 @@ export default async function RepositoriesPage({
 
   if (!workspacesResult.data) {
     return (
-      <div className="space-y-5">
+      <div className="space-y-2">
         <SectionHeading title="Repositories" />
         <ApiErrorNote error={workspacesResult.error} retryHref="/app/repositories" />
       </div>
@@ -48,7 +48,7 @@ export default async function RepositoriesPage({
     : undefined;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Inventory"
         title="Repositories"

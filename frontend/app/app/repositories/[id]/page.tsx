@@ -67,7 +67,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
     .filter((segment) => segment.value > 0);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <MetricBand
         items={[
           {
@@ -94,7 +94,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
         ]}
       />
 
-      <div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.85fr)]">
+      <div className="grid gap-2 lg:grid-cols-2 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.85fr)]">
         <Card className="flex flex-col">
           <CardHeader
             title="Composition"
@@ -102,7 +102,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
             icon={<FileCode2 className="h-4 w-4" aria-hidden="true" />}
             action={<Badge>{branch}</Badge>}
           />
-          <div className="flex-1 space-y-3 px-5 py-4">
+          <div className="flex-1 space-y-3 px-4 py-3">
             {languages.length === 0 ? (
               <p className="text-[0.875rem] text-faint">No language metadata was recorded.</p>
             ) : (
@@ -130,7 +130,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
             )}
           </div>
           {fanIn.length > 0 ? (
-            <div className="border-t border-line px-5 py-3">
+            <div className="border-t border-line px-4 py-2.5">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="text-[0.75rem] font-medium uppercase tracking-[0.1em] text-faint">
                   Most imported files
@@ -163,7 +163,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
           />
           {summary ? (
             <>
-              <div className="px-5 py-4">
+              <div className="px-4 py-3">
                 <Progress
                   value={summary.score}
                   tone={summary.score < 60 ? "danger" : summary.score < 80 ? "warning" : "success"}
@@ -198,7 +198,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
                   <p className="mt-3 text-[0.8125rem] text-faint">No deductions were recorded.</p>
                 )}
               </div>
-              <div className="mt-auto border-t border-line px-5 py-3">
+              <div className="mt-auto border-t border-line px-4 py-2.5">
                 <p className="flex items-center gap-1.5 text-[0.75rem] text-faint">
                   <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span className="truncate">
@@ -227,7 +227,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
             description="Counts from the stored index."
             icon={<Boxes className="h-4 w-4" aria-hidden="true" />}
           />
-          <dl className="grid grid-cols-2 gap-x-5 gap-y-2.5 px-5 py-4 sm:grid-cols-4 xl:grid-cols-2">
+          <dl className="grid grid-cols-2 gap-x-5 gap-y-2.5 px-4 py-3 sm:grid-cols-4 xl:grid-cols-2">
             {[
               ["Branch", branch],
               ["Files", formatNumber(stats.files)],
@@ -292,7 +292,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
             {commits.slice(0, 8).map((commit) => (
               <li
                 key={commit.sha}
-                className="grid gap-1.5 px-5 py-3.5 transition-colors duration-150 hover:bg-raised/30 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4"
+                className="grid gap-1.5 px-4 py-2.5 transition-colors duration-150 hover:bg-raised/30 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-2"
               >
                 <div className="flex min-w-0 items-baseline gap-2.5">
                   <span className="shrink-0 font-mono text-[0.75rem] text-faint">
@@ -300,7 +300,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
                   </span>
                   <span className="truncate text-[0.875rem] text-ink">{commit.message}</span>
                 </div>
-                <div className="flex items-center justify-between gap-4 sm:justify-end">
+                <div className="flex items-center justify-between gap-2 sm:justify-end">
                   <span className="truncate text-[0.8125rem] text-muted">{commit.author_name}</span>
                   <span className="tabular shrink-0 text-[0.75rem] text-faint">
                     {formatDate(commit.committed_at)}

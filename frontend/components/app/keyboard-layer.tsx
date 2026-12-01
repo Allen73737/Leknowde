@@ -205,7 +205,7 @@ export function KeyboardLayer({
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               className="edge-light relative w-full max-w-3xl overflow-hidden rounded-card border border-line-strong bg-surface shadow-pop"
             >
-              <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+              <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
                 <div className="flex items-center gap-2.5">
                   <span className="grid h-7 w-7 place-items-center rounded-[6px] border border-line bg-shell text-accent">
                     <Keyboard className="h-4 w-4" aria-hidden="true" />
@@ -226,7 +226,7 @@ export function KeyboardLayer({
               </div>
               <div className="grid gap-px bg-line md:grid-cols-3">
                 {sections.map((section) => (
-                  <section key={section.title} className="bg-surface px-5 py-4">
+                  <section key={section.title} className="bg-surface px-4 py-3">
                     <p className="meta-label mb-2.5">{section.title}</p>
                     <ul className="space-y-2">
                       {section.rows.map((row) => (

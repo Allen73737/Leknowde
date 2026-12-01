@@ -24,7 +24,7 @@ export default async function SymbolsPage({ params }: { params: Promise<{ id: st
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Structure"
         title="Symbols"

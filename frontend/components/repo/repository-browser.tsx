@@ -77,7 +77,7 @@ export function RepositoryBrowser({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       <Card>
         <div className="flex flex-col gap-3 px-3.5 py-2.5 lg:flex-row lg:items-center lg:justify-between">
           <div
@@ -177,7 +177,7 @@ export function RepositoryBrowser({
       ) : (
         <Card className="overflow-hidden">
           <div
-            className="hidden grid-cols-[minmax(0,1fr)_10rem_8rem_9rem] gap-4 border-b border-line bg-shell/50 px-4 py-2 lg:grid"
+            className="hidden grid-cols-[minmax(0,1fr)_10rem_8rem_9rem] gap-2 border-b border-line bg-shell/50 px-4 py-2 lg:grid"
             aria-hidden="true"
           >
             <span className="meta-label">Repository</span>
@@ -190,7 +190,7 @@ export function RepositoryBrowser({
               <li key={repository.id}>
                 <Link
                   href={`/app/repositories/${repository.id}`}
-                  className="group grid gap-3 px-4 py-3 transition-colors duration-150 hover:bg-raised/40 lg:grid-cols-[minmax(0,1fr)_10rem_8rem_9rem] lg:items-center lg:gap-4"
+                  className="group grid gap-3 px-4 py-3 transition-colors duration-150 hover:bg-raised/40 lg:grid-cols-[minmax(0,1fr)_10rem_8rem_9rem] lg:items-center lg:gap-2"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -365,7 +365,7 @@ function ConnectPanel({
 
   return (
     <Card className="overflow-hidden shadow-card">
-      <div className="border-b border-line px-4 py-5">
+      <div className="border-b border-line px-4 py-3">
         <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-ink">
           Connect a repository
         </h2>
@@ -375,7 +375,7 @@ function ConnectPanel({
         </p>
       </div>
 
-      <div className="grid gap-4 p-5 lg:grid-cols-2">
+      <div className="grid gap-2 p-5 lg:grid-cols-2">
         <div className="rounded-lg border border-line bg-canvas p-4">
           <div className="flex items-center gap-2.5">
             <Badge tone="warning">demo</Badge>
@@ -493,7 +493,7 @@ function ConnectPanel({
       </div>
 
       {providerRepos.length > 0 ? (
-        <div className="border-t border-line px-4 py-5">
+        <div className="border-t border-line px-4 py-3">
           <div className="flex items-center justify-between">
             <h3 className="text-[0.9375rem] font-semibold text-ink">Choose a repository</h3>
             <span className="font-mono text-[0.75rem] text-faint">
@@ -530,7 +530,7 @@ function ConnectPanel({
         </div>
       ) : null}
 
-      <div className="border-t border-line px-4 py-5">
+      <div className="border-t border-line px-4 py-3">
         <details className="group">
           <summary className="flex cursor-pointer list-none items-center gap-2 text-[0.875rem] font-medium text-muted transition-colors hover:text-ink">
             <ChevronDown className="h-4 w-4 group-open:hidden" aria-hidden="true" />

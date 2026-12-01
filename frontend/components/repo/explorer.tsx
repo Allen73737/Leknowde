@@ -179,7 +179,7 @@ export function Explorer({
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[272px_minmax(0,1fr)]">
+    <div className="grid gap-2 lg:grid-cols-[272px_minmax(0,1fr)]">
       <aside className="overflow-hidden rounded-card border border-line bg-surface shadow-card lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100vh-7rem)] lg:flex-col lg:self-start">
         <div className="shrink-0 border-b border-line p-2.5">
           <label className="relative block">

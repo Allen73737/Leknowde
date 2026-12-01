@@ -24,7 +24,7 @@ export default async function ArchitecturePage({ params }: { params: Promise<{ i
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Structure"
         title="Architecture"

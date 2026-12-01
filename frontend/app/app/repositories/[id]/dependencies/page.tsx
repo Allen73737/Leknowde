@@ -40,7 +40,7 @@ export default async function DependenciesPage({ params }: { params: Promise<{ i
   const moduleList = [...modules].sort((a, b) => b.count - a.count);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Structure"
         title="Dependencies"
@@ -73,8 +73,8 @@ export default async function DependenciesPage({ params }: { params: Promise<{ i
         ]}
       />
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.32fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid gap-2 lg:grid-cols-[minmax(0,1.32fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-2">
           <Card className="overflow-hidden">
             <CardHeader
               title="Module coupling"
@@ -139,7 +139,7 @@ export default async function DependenciesPage({ params }: { params: Promise<{ i
             ) : (
               <ul className="max-h-[300px] divide-y divide-line overflow-y-auto">
                 {cycles.map((cycle, index) => (
-                  <li key={`cycle-${index}`} className="px-5 py-3">
+                  <li key={`cycle-${index}`} className="px-4 py-2.5">
                     <p className="font-mono text-[0.75rem] leading-relaxed text-muted">{cycle.join(" → ")}</p>
                   </li>
                 ))}
@@ -153,7 +153,7 @@ export default async function DependenciesPage({ params }: { params: Promise<{ i
               icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}
               action={<Badge>{summary.relations.length} types</Badge>}
             />
-            <div className="space-y-1.5 px-5 py-3.5">
+            <div className="space-y-1.5 px-4 py-2.5">
               {summary.relations.length === 0 ? (
                 <p className="text-[0.875rem] text-faint">No graph relations recorded.</p>
               ) : (
@@ -170,7 +170,7 @@ export default async function DependenciesPage({ params }: { params: Promise<{ i
           </Card>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-2">
           <Card className="overflow-hidden">
             <CardHeader
               title="Fan-in leaders"
@@ -214,7 +214,7 @@ export default async function DependenciesPage({ params }: { params: Promise<{ i
             ) : (
               <ul className="max-h-[420px] divide-y divide-line overflow-y-auto">
                 {unused_imports.map((item, index) => (
-                  <li key={`${item.file}-${item.line}-${index}`} className="px-5 py-3">
+                  <li key={`${item.file}-${item.line}-${index}`} className="px-4 py-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Link
                         href={`/app/repositories/${id}/explorer?path=${encodeURIComponent(item.file)}`}

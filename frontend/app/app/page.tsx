@@ -79,7 +79,7 @@ export default async function DashboardPage() {
   const overview = overviewResult?.data;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Control room"
         title={<Greeting name={firstName} />}
@@ -252,7 +252,7 @@ export default async function DashboardPage() {
             </Card>
           )}
 
-          <div className="stagger grid items-start gap-4 lg:grid-cols-3">
+          <div className="stagger grid gap-2 lg:grid-cols-3">
             <CompactWorkspaces workspaces={workspaces} />
             <ActivityCard notifications={dashboard.notifications} />
             <RuntimeCard meta={meta} aiOnline={aiOnline} />
@@ -293,7 +293,7 @@ function RepositoryBrief({
   return (
     <Card className="overflow-hidden">
       <div className="grid lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,0.95fr)]">
-        <div className="min-w-0 px-5 py-4">
+        <div className="min-w-0 px-4 py-3">
           <div className="flex items-center justify-between gap-3">
             <p className="meta-label flex items-center gap-2">
               <span aria-hidden="true" className="tick" />
@@ -376,7 +376,7 @@ function RepositoryBrief({
           </div>
         </div>
 
-        <div className="min-w-0 border-t border-line px-5 py-4 lg:border-l lg:border-t-0">
+        <div className="min-w-0 border-t border-line px-4 py-3 lg:border-l lg:border-t-0">
           <div className="flex items-baseline justify-between gap-3">
             <p className="meta-label">Composition</p>
             <span className="font-mono text-[0.75rem] text-faint">
@@ -428,7 +428,7 @@ function RepositoryBrief({
           </div>
         </div>
 
-        <div className="min-w-0 border-t border-line px-5 py-4 lg:border-l lg:border-t-0">
+        <div className="min-w-0 border-t border-line px-4 py-3 lg:border-l lg:border-t-0">
           <p className="meta-label flex items-center gap-1.5">
             <GitCommitHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             Recent commits

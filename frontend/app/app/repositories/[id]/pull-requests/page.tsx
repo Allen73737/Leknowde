@@ -18,7 +18,7 @@ export default async function PullRequestsPage({ params }: { params: Promise<{ i
   const result = await safeGet<PullRequestsResponse>(`/repositories/${id}/pull-requests?state=open`);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Change intelligence"
         title="Pull requests"

@@ -49,7 +49,7 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
   }));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <SectionHeading
         eyebrow="Analyze"
         title="Software health"
@@ -85,7 +85,7 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
         ]}
       />
 
-      <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr] lg:items-stretch">
+      <div className="grid gap-2 lg:grid-cols-[1.2fr_1fr] lg:items-stretch">
         <Card className="flex flex-col">
           <CardHeader
             title="Findings by severity"
@@ -94,7 +94,7 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
             action={<Badge tone={scoreTone(summary.score)}>{summary.score}/100</Badge>}
           />
           <SeverityChart data={severityRows} />
-          <div className="mt-auto border-t border-line px-5 py-4">
+          <div className="mt-auto border-t border-line px-4 py-3">
             <p className="text-[0.75rem] font-medium text-faint">
               Penalty breakdown
             </p>
@@ -125,7 +125,7 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
             description="Computed from indexed files, not estimated."
             icon={<Gauge className="h-4 w-4" aria-hidden="true" />}
           />
-          <dl className="grid flex-1 grid-cols-2 content-start gap-x-5 gap-y-3 px-5 py-4">
+          <dl className="grid flex-1 grid-cols-2 content-start gap-x-5 gap-y-3 px-4 py-3">
             {[
               ["Files", formatNumber(metrics.files)],
               ["Lines", formatNumber(metrics.lines)],
@@ -142,13 +142,13 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
               </div>
             ))}
           </dl>
-          <div className="border-t border-line px-5 py-3.5">
+          <div className="border-t border-line px-4 py-2.5">
             <p className="text-[0.8125rem] text-faint">Analyzed {formatDateTime(analyzed_at)}</p>
           </div>
         </Card>
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2 lg:grid-cols-[1.4fr_1fr]">
         <div className="min-w-0 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-lg font-semibold tracking-[-0.01em] text-ink">Findings</h2>
@@ -157,13 +157,13 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
           <HealthFindings repositoryID={id} findings={findings} />
         </div>
 
-        <div className="min-w-0 space-y-5">
+        <div className="min-w-0 space-y-2">
           <Card>
             <CardHeader
               title="By kind"
               icon={<ClipboardList className="h-4 w-4" aria-hidden="true" />}
             />
-            <div className="space-y-2 px-5 py-4">
+            <div className="space-y-2 px-4 py-3">
               {Object.keys(summary.by_kind ?? {}).length === 0 ? (
                 <p className="text-[0.875rem] text-faint">No findings.</p>
               ) : (
@@ -190,7 +190,7 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
             ) : (
               <ul className="divide-y divide-line">
                 {unused_import_candidates.slice(0, 8).map((item, index) => (
-                  <li key={`${item.file}-${index}`} className="px-5 py-3">
+                  <li key={`${item.file}-${index}`} className="px-4 py-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <Link
                         href={`/app/repositories/${id}/explorer?path=${encodeURIComponent(item.file)}`}
@@ -213,7 +213,7 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
               description="Stated explicitly so the score is not over-read."
               icon={<Info className="h-4 w-4" aria-hidden="true" />}
             />
-            <ul className="space-y-2.5 px-5 py-4">
+            <ul className="space-y-2.5 px-4 py-3">
               {limitations.map((limitation) => (
                 <li key={limitation} className="flex items-start gap-2.5 text-[0.875rem] leading-relaxed text-muted">
                   <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-faint" aria-hidden="true" />

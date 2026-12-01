@@ -148,7 +148,7 @@ export function HealthFindings({
                   </span>
                 </button>
                 {open ? (
-                  <div className="border-t border-line/70 bg-canvas px-4 py-4 sm:px-11">
+                  <div className="border-t border-line/70 bg-canvas px-4 py-3 sm:px-11">
                     <p className="text-[0.9375rem] leading-relaxed text-muted">
                       {finding.description}
                     </p>

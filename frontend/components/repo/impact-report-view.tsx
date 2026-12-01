@@ -48,9 +48,9 @@ export function ImpactReportView({
   const narrativeGenerated = analysis.ai_narrative_status === "generated";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       <Card>
-        <div className="flex flex-col gap-4 px-4 py-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex flex-col gap-2 px-4 py-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <p className="eyebrow">Deterministic analysis</p>
             <h2 className="mt-1.5 font-display text-base font-semibold text-ink">{analysis.request}</h2>
@@ -73,7 +73,7 @@ export function ImpactReportView({
         </div>
       </Card>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[1fr_1fr]">
+      <div className="grid gap-2 lg:grid-cols-[1fr_1fr]">
         <Card>
           <CardHeader
             title="Risk factors"
@@ -127,7 +127,7 @@ export function ImpactReportView({
         </Card>
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid gap-2 lg:grid-cols-2">
         <Card>
           <CardHeader
             title="Seeds"
@@ -161,7 +161,7 @@ export function ImpactReportView({
             description="APIs, entities and services reached by the change."
             icon={<Server className="h-4 w-4" aria-hidden="true" />}
           />
-          <div className="space-y-3 px-4 py-4">
+          <div className="space-y-3 px-4 py-3">
             {[
               { label: "APIs", items: analysis.affected_apis, icon: Server },
               { label: "Entities", items: analysis.affected_entities, icon: Database },
@@ -188,14 +188,14 @@ export function ImpactReportView({
         </Card>
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[1fr_1fr]">
+      <div className="grid gap-2 lg:grid-cols-[1fr_1fr]">
         <Card>
           <CardHeader
             title="Tests"
             description="Existing tests that import affected files, plus recommended coverage."
             icon={<TestTube2 className="h-4 w-4" aria-hidden="true" />}
           />
-          <div className="space-y-3 px-4 py-4">
+          <div className="space-y-3 px-4 py-3">
             <div>
               <p className="text-[0.75rem] font-semibold uppercase tracking-[0.12em] text-faint">Existing tests</p>
               {analysis.existing_tests.length === 0 ? (
@@ -249,13 +249,13 @@ export function ImpactReportView({
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+      <div className="grid gap-2 lg:grid-cols-[1.2fr_1fr]">
         <Card>
           <CardHeader
             title="Test plan and documentation"
             icon={<BookOpen className="h-4 w-4" aria-hidden="true" />}
           />
-          <div className="grid gap-4 px-4 py-4 sm:grid-cols-2">
+          <div className="grid gap-2 px-4 py-3 sm:grid-cols-2">
             <div>
               <p className="text-[0.75rem] font-semibold uppercase tracking-[0.12em] text-faint">Test plan</p>
               <ul className="mt-1.5 space-y-1">
@@ -281,7 +281,7 @@ export function ImpactReportView({
             description="What this analysis cannot see."
             icon={<AlertTriangle className="h-4 w-4" aria-hidden="true" />}
           />
-          <ul className="space-y-2 px-4 py-4">
+          <ul className="space-y-2 px-4 py-3">
             {analysis.uncertainty.map((item) => (
               <li key={item} className="flex items-start gap-2 text-[0.75rem] leading-relaxed text-muted">
                 <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-warning" aria-hidden="true" />
@@ -300,7 +300,7 @@ export function ImpactReportView({
             icon={<BookOpen className="h-4 w-4" aria-hidden="true" />}
             action={<Badge tone="accent">{asString(narrative.provider) || "model"}</Badge>}
           />
-          <div className="space-y-3 px-4 py-4">
+          <div className="space-y-3 px-4 py-3">
             {narrativeSummary ? <p className="text-xs leading-relaxed text-muted">{narrativeSummary}</p> : null}
             {narrativePlan.length > 0 ? (
               <div>
@@ -344,7 +344,7 @@ export function ImpactReportView({
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
+      <div className="grid gap-2 lg:grid-cols-[1.1fr_0.9fr]">
         <Card>
           <CardHeader
             title="Evidence"
