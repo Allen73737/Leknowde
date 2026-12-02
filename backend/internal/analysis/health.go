@@ -379,8 +379,7 @@ func SummariseHealth(findings []models.Finding, m Metrics) HealthSummary {
 	return summary
 }
 
-func normaliseWindow(lines []string) string {
-	var b strings.Builder
+func normaliseWindow(lines []string) string {	var b strings.Builder
 	for _, l := range lines {
 		t := strings.TrimSpace(l)
 		if t == "" || strings.HasPrefix(t, "//") || strings.HasPrefix(t, "*") {

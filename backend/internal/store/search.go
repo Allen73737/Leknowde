@@ -176,6 +176,56 @@ func (s *Store) SearchSymbols(ctx context.Context, repoID string, terms []string
 	return out, rows.Err()
 }
 
+// SymbolHit is a symbol plus the repository it belongs to, for org-wide search.
+type SymbolHit struct {
+	models.Symbol
+	RepositoryID   string `json:"repository_id"`
+	RepositoryName string `json:"repository_name"`
+}
+
+// SearchSymbolsForUser searches symbol names across every repository the user
+// can access. This powers the command palette's org-wide search.
+func (s *Store) SearchSymbolsForUser(ctx context.Context, userID, query string, limit int) ([]SymbolHit, error) {
+	q := strings.TrimSpace(query)
+	if len(q) < 2 {
+		return []SymbolHit{}, nil
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	like := "%" + strings.ToLower(q) + "%"
+	rows, err := s.DB.QueryContext(ctx, `SELECT c.id, c.file_id, f.path, c.kind, c.name, c.qualified_name,
+		c.signature, c.start_line, c.end_line, c.exported, c.doc_comment, COALESCE(c.parent_symbol_id,''),
+		r.id, r.full_name
+		FROM code_symbols c
+		JOIN repository_files f ON f.id = c.file_id
+		JOIN repositories r ON r.id = c.repository_id
+		JOIN workspace_members m ON m.workspace_id = r.workspace_id
+		WHERE m.user_id = ? AND r.deleted_at IS NULL
+		  AND (LOWER(c.name) LIKE ? OR LOWER(c.qualified_name) LIKE ?)
+		ORDER BY CASE WHEN LOWER(c.name) = ? THEN 0 ELSE 1 END,
+			CASE c.kind WHEN 'function' THEN 0 WHEN 'class' THEN 1 WHEN 'component' THEN 2 ELSE 3 END,
+			LENGTH(c.name) ASC, c.name ASC
+		LIMIT ?`, userID, like, like, strings.ToLower(q), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SymbolHit{}
+	for rows.Next() {
+		var hit SymbolHit
+		var exported int
+		if err := rows.Scan(&hit.ID, &hit.FileID, &hit.FilePath, &hit.Kind, &hit.Name, &hit.QualifiedName,
+			&hit.Signature, &hit.StartLine, &hit.EndLine, &exported, &hit.DocComment, &hit.ParentID,
+			&hit.RepositoryID, &hit.RepositoryName); err != nil {
+			return nil, err
+		}
+		hit.Exported = exported == 1
+		out = append(out, hit)
+	}
+	return out, rows.Err()
+}
+
 // Stats collects repository counters used by dashboards and health reports.
 type RepoStats struct {
 	Files        int            `json:"files"`

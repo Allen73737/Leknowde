@@ -1,21 +1,46 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, ChevronsUpDown, Search } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronsUpDown,
+  Copy,
+  Download,
+  Loader2,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/field";
+import { Timestamp } from "@/components/ui/timestamp";
+import { apiClient } from "@/lib/client-api";
 import { cn, formatDateTime } from "@/lib/format";
-import type { AuditLog } from "@/lib/types";
+import type { AuditChainReport, AuditLog, AuditLogsResponse } from "@/lib/types";
 
 type SortKey = "time" | "action" | "actor" | "target";
+
+interface Filters {
+  q: string;
+  action: string;
+  targetType: string;
+  actor: string;
+  from: string;
+  to: string;
+}
+
+const emptyFilters: Filters = { q: "", action: "", targetType: "", actor: "", from: "", to: "" };
 
 function actionTone(action: string): "accent" | "danger" | "warning" | "success" | "neutral" {
   if (action.startsWith("integration.disconnect") || action.startsWith("user.delete") || action.startsWith("repository.delete")) {
     return "danger";
   }
-  if (action.startsWith("integration") || action.startsWith("user.password") || action.startsWith("auth")) {
+  if (action.startsWith("integration") || action.startsWith("user.password") || action.startsWith("user.totp") || action.startsWith("auth")) {
     return "warning";
   }
   if (action.startsWith("repository.index") || action.startsWith("document.publish")) return "success";
@@ -45,11 +70,42 @@ function readSort(): { key: SortKey; dir: "asc" | "desc" } {
   };
 }
 
-export function AuditTable({ logs }: { logs: AuditLog[] }) {
-  const [query, setQuery] = useState("");
-  const [target, setTarget] = useState("all");
+function toQuery(filters: Filters, extra: Record<string, string> = {}): string {
+  const params = new URLSearchParams();
+  if (filters.q.trim()) params.set("q", filters.q.trim());
+  if (filters.action) params.set("action", filters.action);
+  if (filters.targetType) params.set("target_type", filters.targetType);
+  if (filters.actor.trim()) params.set("actor", filters.actor.trim());
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  for (const [key, value] of Object.entries(extra)) {
+    if (value) params.set(key, value);
+  }
+  return params.toString();
+}
+
+export function AuditTable({
+  initial,
+  actions,
+  targetTypes,
+}: {
+  initial: AuditLog[];
+  actions: string[];
+  targetTypes: string[];
+}) {
+  const [logs, setLogs] = useState<AuditLog[]>(initial);
+  const [total, setTotal] = useState(initial.length);
+  const [next, setNext] = useState("");
+  const [filters, setFilters] = useState<Filters>(emptyFilters);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>(readSort);
   const [openID, setOpenID] = useState<string | null>(null);
+  const [chain, setChain] = useState<AuditChainReport | null>(null);
+  const [chainBusy, setChainBusy] = useState(false);
+  const requestID = useRef(0);
+  const firstRun = useRef(true);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -58,24 +114,75 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
     window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
   }, [sort]);
 
-  const targets = useMemo(() => {
-    const unique = [...new Set(logs.map((log) => log.target_type).filter(Boolean))];
-    return unique.sort();
-  }, [logs]);
+  const load = useCallback(
+    async (nextFilters: Filters) => {
+      const id = ++requestID.current;
+      setLoading(true);
+      setError("");
+      try {
+        const query = toQuery(nextFilters, { limit: "150", facets: "1" });
+        const response = await apiClient<AuditLogsResponse>(`/audit-logs?${query}`);
+        if (requestID.current !== id) return;
+        setLogs(response.logs ?? []);
+        setTotal(response.total ?? response.logs?.length ?? 0);
+        setNext(response.next ?? "");
+      } catch (cause) {
+        if (requestID.current === id) {
+          setError(cause instanceof Error ? cause.message : "Could not load the audit log.");
+        }
+      } finally {
+        if (requestID.current === id) setLoading(false);
+      }
+    },
+    [],
+  );
 
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return logs.filter((log) => {
-      if (target !== "all" && log.target_type !== target) return false;
-      if (!needle) return true;
-      return (
-        log.action.toLowerCase().includes(needle) ||
-        log.actor_email.toLowerCase().includes(needle) ||
-        log.target_id.toLowerCase().includes(needle) ||
-        log.ip.toLowerCase().includes(needle)
-      );
-    });
-  }, [logs, query, target]);
+  /* Debounce free-text filters; selects and dates apply immediately. */
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => void load(filters), 260);
+    return () => window.clearTimeout(timer);
+  }, [filters, load]);
+
+  async function loadMore() {
+    if (!next || loadingMore) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const query = toQuery(filters, { limit: "150", cursor: next });
+      const response = await apiClient<AuditLogsResponse>(`/audit-logs?${query}`);
+      setLogs((current) => [...current, ...(response.logs ?? [])]);
+      setNext(response.next ?? "");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load more events.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function verify() {
+    setChainBusy(true);
+    setError("");
+    try {
+      const response = await apiClient<{ chain: AuditChainReport }>("/audit-logs/verify");
+      setChain(response.chain);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not verify the audit chain.");
+    } finally {
+      setChainBusy(false);
+    }
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      /* clipboard may be unavailable; the value stays selectable */
+    }
+  }
 
   const sorted = useMemo(() => {
     const value = (log: AuditLog): string | number => {
@@ -91,13 +198,13 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
       }
     };
     const direction = sort.dir === "asc" ? 1 : -1;
-    return [...filtered].sort((a, b) => {
+    return [...logs].sort((a, b) => {
       const left = value(a);
       const right = value(b);
       if (typeof left === "number" && typeof right === "number") return (left - right) * direction;
       return String(left).localeCompare(String(right)) * direction;
     });
-  }, [filtered, sort]);
+  }, [logs, sort]);
 
   function applySort(key: SortKey) {
     setSort((current) => ({
@@ -106,15 +213,10 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
     }));
   }
 
-  function SortHeader({
-    column,
-    label,
-    className,
-  }: {
-    column: SortKey;
-    label: string;
-    className?: string;
-  }) {
+  const filtered = Boolean(filters.q || filters.action || filters.targetType || filters.actor || filters.from || filters.to);
+  const exportHref = `/api/lk/audit-logs/export?${toQuery(filters)}`;
+
+  function SortHeader({ column, label, className }: { column: SortKey; label: string; className?: string }) {
     const active = sort.key === column;
     const Icon = !active ? ChevronsUpDown : ChevronDown;
     return (
@@ -126,12 +228,7 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
           className,
         )}
       >
-        <button
-          type="button"
-          onClick={() => applySort(column)}
-          className="sort-button"
-          data-sorted={active}
-        >
+        <button type="button" onClick={() => applySort(column)} className="sort-button" data-sorted={active}>
           {label}
           <Icon
             className={cn("h-3 w-3", active ? "text-accent" : "text-faint", active && sort.dir === "asc" && "rotate-180")}
@@ -144,41 +241,143 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden="true" />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Filter by action, actor, target ID or IP"
-            aria-label="Filter audit events"
-            className="h-10 pl-9 text-[0.875rem]"
-          />
+      <div className="space-y-2 rounded-card border border-line bg-surface px-3 py-2.5">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden="true" />
+            <Input
+              value={filters.q}
+              onChange={(event) => setFilters((current) => ({ ...current, q: event.target.value }))}
+              placeholder="Search action, target ID, actor, IP or metadata"
+              aria-label="Search audit events"
+              className="h-9 pl-9 text-[0.875rem]"
+            />
+          </div>
+          <Select
+            value={filters.action}
+            onChange={(event) => setFilters((current) => ({ ...current, action: event.target.value }))}
+            aria-label="Filter by action"
+            className="h-9 text-[0.875rem] lg:w-52"
+          >
+            <option value="">All actions</option>
+            {actions.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={filters.targetType}
+            onChange={(event) => setFilters((current) => ({ ...current, targetType: event.target.value }))}
+            aria-label="Filter by target type"
+            className="h-9 text-[0.875rem] lg:w-44"
+          >
+            <option value="">All target types</option>
+            {targetTypes.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </Select>
         </div>
-        <Select
-          value={target}
-          onChange={(event) => setTarget(event.target.value)}
-          aria-label="Filter by target type"
-          className="h-10 text-[0.875rem] sm:w-52"
-        >
-          <option value="all">All target types</option>
-          {targets.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </Select>
-        <span className="shrink-0 tabular font-mono text-[0.75rem] text-faint">
-          {sorted.length}/{logs.length}
-        </span>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <label className="flex-1 text-[0.75rem] text-faint">
+            Actor
+            <Input
+              value={filters.actor}
+              onChange={(event) => setFilters((current) => ({ ...current, actor: event.target.value }))}
+              placeholder="email contains…"
+              className="mt-1 h-9 font-mono text-[0.8125rem]"
+            />
+          </label>
+          <label className="text-[0.75rem] text-faint">
+            From
+            <Input
+              type="date"
+              value={filters.from}
+              onChange={(event) => setFilters((current) => ({ ...current, from: event.target.value }))}
+              className="mt-1 h-9 text-[0.8125rem]"
+            />
+          </label>
+          <label className="text-[0.75rem] text-faint">
+            To
+            <Input
+              type="date"
+              value={filters.to}
+              onChange={(event) => setFilters((current) => ({ ...current, to: event.target.value }))}
+              className="mt-1 h-9 text-[0.8125rem]"
+            />
+          </label>
+          <div className="flex items-center gap-1.5">
+            {filtered ? (
+              <Button type="button" size="sm" variant="ghost" onClick={() => setFilters(emptyFilters)}>
+                Clear
+              </Button>
+            ) : null}
+            <a
+              href={exportHref}
+              download="leknowde-audit-log.csv"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line bg-transparent px-2.5 text-[0.8125rem] text-ink transition-colors hover:border-line-strong hover:bg-raised/50"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export CSV
+            </a>
+            <Button type="button" size="sm" variant="outline" loading={chainBusy} onClick={() => void verify()}>
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" /> Verify chain
+            </Button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2 font-mono text-[0.75rem] text-faint">
+          <span className="tabular">
+            {logs.length} loaded · {total} matching
+          </span>
+          {loading ? (
+            <span className="flex items-center gap-1.5 text-muted">
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> querying server
+            </span>
+          ) : null}
+          <span className="text-faint">Newest first · column sort applies to loaded rows only</span>
+        </div>
       </div>
 
-      {logs.length === 0 ? (
+      {chain ? (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border px-3 py-2 text-[0.8125rem]",
+            chain.verified
+              ? "border-success/40 bg-success/[0.06] text-success"
+              : "border-danger/40 bg-danger/[0.06] text-danger",
+          )}
+          role="status"
+        >
+          {chain.verified ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+          )}
+          <span className="font-medium">
+            {chain.verified
+              ? `Chain verified across ${chain.checked} hashed entries`
+              : `${chain.broken_ids.length} broken link${chain.broken_ids.length === 1 ? "" : "s"} detected`}
+          </span>
+          <span className="text-faint">
+            {chain.legacy} legacy row{chain.legacy === 1 ? "" : "s"} predate hashing and were skipped
+          </span>
+          {chain.last_at ? <span className="text-faint">last entry {formatDateTime(chain.last_at)}</span> : null}
+        </div>
+      ) : null}
+
+      {error ? <p className="text-[0.8125rem] text-danger">{error}</p> : null}
+
+      {logs.length === 0 && !loading ? (
         <div className="rounded-card border border-line bg-surface">
           <EmptyState
             icon={<Search className="h-5 w-5" aria-hidden="true" />}
-            title="No audit events recorded"
-            description="Sign-ins, workspace changes, repository actions and integration changes are written here with the acting account."
+            title={filtered ? "No events match these filters" : "No audit events recorded"}
+            description={
+              filtered
+                ? "Widen the date range or clear the action and target filters."
+                : "Sign-ins, workspace changes, repository actions and integration changes are written here with the acting account."
+            }
           />
         </div>
       ) : (
@@ -219,9 +418,9 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
                           </button>
                         </td>
                         <td className="whitespace-nowrap font-mono text-[0.75rem] text-muted">
-                          <span className="block">{formatDateTime(log.created_at)}</span>
-                          <span className="mt-0.5 block text-faint" title="Client IP">
-                            {log.ip || "—"}
+                          <Timestamp iso={log.created_at} mode="absolute" className="block" />
+                          <span className="mt-0.5 block text-faint">
+                            <Timestamp iso={log.created_at} mode="relative" /> · {log.ip || "no IP"}
                           </span>
                         </td>
                         <td className="whitespace-nowrap">
@@ -231,15 +430,20 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
                           {log.actor_email || "system"}
                         </td>
                         <td className="max-w-[10rem]">
-                          <span className="block truncate text-[0.75rem] text-muted">
-                            {log.target_type || "unknown"}
-                          </span>
+                          <span className="block truncate text-[0.75rem] text-muted">{log.target_type || "unknown"}</span>
                           {log.target_id ? (
-                            <span
-                              className="mt-0.5 block truncate font-mono text-[0.75rem] text-faint"
-                              title={log.target_id}
-                            >
-                              {log.target_id}
+                            <span className="mt-0.5 flex items-center gap-1">
+                              <span className="min-w-0 truncate font-mono text-[0.75rem] text-faint" title={log.target_id}>
+                                {log.target_id}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void copy(log.target_id)}
+                                aria-label={`Copy target id for ${log.action}`}
+                                className="shrink-0 rounded-[3px] p-0.5 text-faint transition-colors hover:bg-raised hover:text-ink"
+                              >
+                                <Copy className="h-3 w-3" aria-hidden="true" />
+                              </button>
                             </span>
                           ) : null}
                         </td>
@@ -247,19 +451,33 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
                       {open ? (
                         <tr className="bg-canvas/60">
                           <td colSpan={5} className="px-4 py-3">
-                            <div className="flex items-center justify-between gap-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <p className="meta-label">Recorded metadata</p>
-                              <span className="font-mono text-[0.75rem] text-faint">{log.id}</span>
+                              <div className="flex items-center gap-2 font-mono text-[0.75rem] text-faint">
+                                <span>{log.id}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void copy(log.id)}
+                                  aria-label="Copy event id"
+                                  className="rounded-[3px] p-0.5 transition-colors hover:bg-raised hover:text-ink"
+                                >
+                                  <Copy className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                              </div>
                             </div>
                             {metadata === "—" ? (
-                              <p className="mt-1.5 text-[0.8125rem] text-faint">
-                                No metadata was attached to this event.
-                              </p>
+                              <p className="mt-1.5 text-[0.8125rem] text-faint">No metadata was attached to this event.</p>
                             ) : (
                               <pre className="mt-1.5 max-h-56 max-w-3xl overflow-auto rounded-[6px] border border-line bg-surface p-2.5 font-mono text-[0.75rem] leading-relaxed text-muted">
                                 {metadata}
                               </pre>
                             )}
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <span className="meta-label">Chain hash</span>
+                              <span className="min-w-0 break-all font-mono text-[0.75rem] text-faint">
+                                {log.entry_hash || "legacy row — written before hash chaining"}
+                              </span>
+                            </div>
                           </td>
                         </tr>
                       ) : null}
@@ -269,10 +487,12 @@ export function AuditTable({ logs }: { logs: AuditLog[] }) {
               </tbody>
             </table>
           </div>
-          {sorted.length === 0 ? (
-            <p className="px-5 py-12 text-center text-[0.875rem] text-faint">
-              No events match this filter.
-            </p>
+          {next ? (
+            <div className="flex items-center justify-center border-t border-line px-4 py-2.5">
+              <Button type="button" size="sm" variant="outline" loading={loadingMore} onClick={() => void loadMore()}>
+                Load older events
+              </Button>
+            </div>
           ) : null}
         </div>
       )}

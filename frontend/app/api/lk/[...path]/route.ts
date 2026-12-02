@@ -55,6 +55,8 @@ async function proxy(request: Request, context: Context): Promise<Response> {
   if (upstreamType) responseHeaders.set("Content-Type", upstreamType);
   const location = upstream.headers.get("location");
   if (location) responseHeaders.set("Location", location);
+  const disposition = upstream.headers.get("content-disposition");
+  if (disposition) responseHeaders.set("Content-Disposition", disposition);
   responseHeaders.set("Cache-Control", "no-store");
   return new Response(upstream.body, {
     status: upstream.status,

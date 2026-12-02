@@ -161,6 +161,7 @@ func (s *Server) handleListSnapshots(c *gin.Context) {
 			"commit_sha": snap.CommitSHA, "label": snap.Label, "created_at": snap.CreatedAt,
 			"nodes": snap.Nodes, "edges": snap.Edges, "files": snap.Files, "modules": snap.Modules,
 			"api_producers": snap.Producers, "api_consumers": snap.Consumers, "cycles": snap.Cycles,
+			"health_score": snap.HealthScore, "health_grade": snap.HealthGrade, "finding_counts": snap.FindingCounts,
 		})
 	}
 	ok(c, gin.H{"repository": repo, "snapshots": out})
@@ -183,6 +184,16 @@ func (s *Server) handleCreateSnapshot(c *gin.Context) {
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "snapshot_failed", "Could not create the architecture snapshot: "+err.Error())
 		return
+	}
+	// Attach the deterministic health score so the trend chart has real points.
+	if summary, serr := analysis.Summary(ctx, s.store, repo.ID, branch); serr == nil {
+		findings, _ := s.store.ListFindings(ctx, repo.ID, "")
+		counts := analysis.SeverityCounts(findings)
+		if err := s.store.SetSnapshotHealth(ctx, repo.ID, branch, snap.CommitSHA, summary.Score, summary.Grade, counts); err == nil {
+			snap.HealthScore = summary.Score
+			snap.HealthGrade = summary.Grade
+			snap.FindingCounts = counts
+		}
 	}
 	s.audit(c, "snapshot.create", "repository", repo.ID, `{"branch":"`+branch+`","label":"`+label+`"}`)
 	c.JSON(http.StatusCreated, gin.H{"snapshot": snap})

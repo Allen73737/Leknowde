@@ -7,6 +7,7 @@ export interface User {
   email: string;
   name: string;
   avatar_url: string;
+  totp_enabled?: boolean;
   created_at: string;
 }
 
@@ -19,8 +20,10 @@ export interface Organization {
 }
 
 export interface Preferences {
-  theme: "dark" | "light";
+  theme: "dark" | "light" | "system";
   default_workspace_id: string;
+  density: "compact" | "comfortable";
+  notification_kinds: string[];
 }
 
 export interface MeResponse {
@@ -358,6 +361,13 @@ export interface HealthResponse {
     line: number;
     reason: string;
   }[];
+  trend?: {
+    at: string;
+    score: number;
+    grade: string;
+    commit_sha: string;
+    label: string;
+  }[];
 }
 
 export interface OnboardingResponse {
@@ -521,6 +531,7 @@ export interface DocumentResponse {
 export interface ChatResponse {
   conversation_id: string;
   completed: boolean;
+  mode?: "generated" | "retrieval" | string;
   answer: string;
   notice?: string;
   detail?: string;
@@ -610,6 +621,16 @@ export interface AuditLog {
   metadata: string;
   ip: string;
   created_at: string;
+  entry_hash?: string;
+}
+
+export interface AuditChainReport {
+  checked: number;
+  legacy: number;
+  verified: boolean;
+  broken_ids: string[];
+  first_at: string;
+  last_at: string;
 }
 
 export interface DashboardResponse {
@@ -693,10 +714,53 @@ export interface PullRequestsResponse {
 export interface NotificationsResponse {
   notifications: Notification[];
   unread: number;
+  kinds?: string[];
+  counts?: Record<string, number>;
+  polled_at?: string;
 }
 
 export interface AuditLogsResponse {
   logs: AuditLog[];
+  total: number;
+  next: string;
+  limit?: number;
+  actions?: string[];
+  target_types?: string[];
+}
+
+export interface SessionInfo {
+  id: string;
+  ip: string;
+  user_agent: string;
+  created_at: string;
+  last_seen_at: string;
+  current: boolean;
+}
+
+export interface SessionsResponse {
+  sessions: SessionInfo[];
+  count: number;
+}
+
+export interface TOTPStatusResponse {
+  enabled: boolean;
+  pending: boolean;
+  recovery_remaining: number;
+  algorithm: string;
+  digits: number;
+  period_seconds: number;
+}
+
+export interface SymbolSearchHit extends Symbol {
+  repository_id: string;
+  repository_name: string;
+}
+
+export interface SymbolSearchResponse {
+  symbols: SymbolSearchHit[];
+  query: string;
+  count: number;
+  scope: string;
 }
 
 export interface GenerateDocumentResponse {
@@ -899,6 +963,8 @@ export interface SnapshotRef {
   api_producers: number;
   api_consumers: number;
   cycles: number;
+  health_score?: number;
+  health_grade?: string;
 }
 
 export interface ModuleEdgeChange {
@@ -928,6 +994,9 @@ export interface ArchitectureSnapshot {
   api_producers: number;
   api_consumers: number;
   cycles: number;
+  health_score?: number;
+  health_grade?: string;
+  finding_counts?: Record<string, number>;
   created_at: string;
   payload?: {
     files: string[];

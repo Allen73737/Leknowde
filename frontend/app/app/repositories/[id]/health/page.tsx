@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { Activity, AlertTriangle, ClipboardList, Gauge, Info } from "lucide-react";
+import { Activity, AlertTriangle, ClipboardList, Gauge, Info, TrendingUp } from "lucide-react";
 
 import { ApiErrorNote, NotIndexedNotice } from "@/components/app/error-note";
+import { HealthTrend } from "@/components/charts/health-trend";
 import { SeverityChart } from "@/components/charts/severity-chart";
 import { HealthFindings } from "@/components/repo/health-findings";
 import { Badge } from "@/components/ui/badge";
@@ -42,6 +43,7 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
     metrics: result.data.summary.metrics,
     summary: result.data.summary,
   };
+  const trend = result.data.trend ?? [];
 
   const severityRows = ["critical", "high", "medium", "low", "info"].map((severity) => ({
     severity,
@@ -84,6 +86,20 @@ export default async function HealthPage({ params }: { params: Promise<{ id: str
           },
         ]}
       />
+
+      <Card>
+        <CardHeader
+          title="Score trend"
+          description="One point per indexed snapshot that captured a score. Snapshots that predate scoring are omitted rather than plotted as zero."
+          icon={<TrendingUp className="h-4 w-4" aria-hidden="true" />}
+          action={
+            <Badge tone={scoreTone(summary.score)}>
+              {trend.length === 0 ? "no points" : `${trend.length} point${trend.length === 1 ? "" : "s"}`}
+            </Badge>
+          }
+        />
+        <HealthTrend points={trend} />
+      </Card>
 
       <div className="grid gap-2 lg:grid-cols-[1.2fr_1fr] lg:items-stretch">
         <Card className="flex flex-col">

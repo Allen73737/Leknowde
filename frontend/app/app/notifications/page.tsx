@@ -30,7 +30,10 @@ export default async function NotificationsPage() {
       />
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2 lg:grid-cols-[1.6fr_1fr]">
-        <NotificationList initial={result.data.notifications} />
+        <NotificationList
+          initial={result.data.notifications}
+          initialUnread={result.data.unread ?? result.data.notifications.filter((entry) => !entry.read).length}
+        />
 
         <div className="space-y-2">
           <Card>

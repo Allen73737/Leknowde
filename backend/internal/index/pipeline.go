@@ -331,6 +331,12 @@ func (p *Pipeline) Run(ctx context.Context, job models.Job) error {
 		p.store.AppendJobLog(ctx, job.ID, "Health analysis warning: "+err.Error())
 	} else if err := p.store.ReplaceFindings(ctx, repo.ID, findings); err != nil {
 		return err
+	} else if summary, serr := analysis.Summary(ctx, p.store, repo.ID, job.Branch); serr == nil {
+		// Attach the score to the snapshot captured earlier in this run.
+		if herr := p.store.SetSnapshotHealth(ctx, repo.ID, job.Branch, headSHA,
+			summary.Score, summary.Grade, analysis.SeverityCounts(findings)); herr != nil {
+			p.store.AppendJobLog(ctx, job.ID, "Snapshot health skipped: "+herr.Error())
+		}
 	}
 
 	if err := p.store.SetRepositoryStatus(ctx, repo.ID, "ready", headSHA); err != nil {

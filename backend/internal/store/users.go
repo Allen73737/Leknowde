@@ -1,4 +1,4 @@
-package store
+﻿package store
 
 import (
 	"context"
@@ -58,8 +58,11 @@ func slugify(s string) string {
 
 type UserRecord struct {
 	models.User
-	PasswordHash string
-	OrgID        string
+	PasswordHash    string
+	OrgID           string
+	TOTPEnabled     bool
+	TOTPSecretEnc   string
+	TOTPRecoveryEnc string
 }
 
 func (s *Store) CreateUser(ctx context.Context, email, passwordHash, name string) (models.User, error) {
@@ -117,24 +120,29 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, name string
 
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (UserRecord, error) {
 	row := s.DB.QueryRowContext(ctx, `SELECT u.id, u.email, u.name, COALESCE(u.avatar_url,''), u.created_at, u.password_hash,
-		COALESCE((SELECT organization_id FROM organization_members WHERE user_id = u.id ORDER BY created_at LIMIT 1),'')
+		COALESCE((SELECT organization_id FROM organization_members WHERE user_id = u.id ORDER BY created_at LIMIT 1),''),
+		COALESCE(u.totp_enabled,0), COALESCE(u.totp_secret_enc,''), COALESCE(u.totp_recovery_enc,'')
 		FROM users u WHERE u.email = ? AND u.deleted_at IS NULL`, strings.ToLower(strings.TrimSpace(email)))
 	return scanUserRecord(row)
 }
 
 func (s *Store) GetUserByID(ctx context.Context, id string) (UserRecord, error) {
 	row := s.DB.QueryRowContext(ctx, `SELECT u.id, u.email, u.name, COALESCE(u.avatar_url,''), u.created_at, u.password_hash,
-		COALESCE((SELECT organization_id FROM organization_members WHERE user_id = u.id ORDER BY created_at LIMIT 1),'')
+		COALESCE((SELECT organization_id FROM organization_members WHERE user_id = u.id ORDER BY created_at LIMIT 1),''),
+		COALESCE(u.totp_enabled,0), COALESCE(u.totp_secret_enc,''), COALESCE(u.totp_recovery_enc,'')
 		FROM users u WHERE u.id = ? AND u.deleted_at IS NULL`, id)
 	return scanUserRecord(row)
 }
 
 func scanUserRecord(row *sql.Row) (UserRecord, error) {
 	var r UserRecord
-	err := row.Scan(&r.ID, &r.Email, &r.Name, &r.AvatarURL, &r.CreatedAt, &r.PasswordHash, &r.OrgID)
+	var totpEnabled int
+	err := row.Scan(&r.ID, &r.Email, &r.Name, &r.AvatarURL, &r.CreatedAt, &r.PasswordHash, &r.OrgID,
+		&totpEnabled, &r.TOTPSecretEnc, &r.TOTPRecoveryEnc)
 	if platform.IsNoRows(err) {
 		return UserRecord{}, ErrNotFound
 	}
+	r.TOTPEnabled = totpEnabled == 1
 	return r, err
 }
 
@@ -166,26 +174,61 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM password_resets WHERE user_id = ?`, userID); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_sessions WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
+// GetPreferences returns the theme and default workspace. Retained for callers
+// that only need those two fields.
 func (s *Store) GetPreferences(ctx context.Context, userID string) (string, string, error) {
-	var theme, ws string
-	var defWS sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT theme, default_workspace_id FROM user_preferences WHERE user_id = ?`, userID).Scan(&theme, &defWS)
-	if platform.IsNoRows(err) {
-		return "dark", "", nil
-	}
-	if defWS.Valid {
-		ws = defWS.String
-	}
-	return theme, ws, err
+	p, err := s.GetPreferencesFull(ctx, userID)
+	return p.Theme, p.DefaultWorkspaceID, err
 }
 
-func (s *Store) SetPreferences(ctx context.Context, userID, theme, workspaceID string) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO user_preferences (user_id, theme, default_workspace_id, updated_at) VALUES (?,?,?,?)
-		ON CONFLICT (user_id) DO UPDATE SET theme = excluded.theme, default_workspace_id = excluded.default_workspace_id, updated_at = excluded.updated_at`,
-		userID, theme, workspaceID, platform.Now())
+func (s *Store) GetPreferencesFull(ctx context.Context, userID string) (models.Preferences, error) {
+	p := models.Preferences{Theme: "dark", Density: "compact", NotificationKinds: []string{}}
+	var defWS sql.NullString
+	var kinds string
+	err := s.DB.QueryRowContext(ctx,
+		`SELECT theme, default_workspace_id, density, notification_kinds FROM user_preferences WHERE user_id = ?`, userID).
+		Scan(&p.Theme, &defWS, &p.Density, &kinds)
+	if platform.IsNoRows(err) {
+		return p, nil
+	}
+	if err != nil {
+		return p, err
+	}
+	if defWS.Valid {
+		p.DefaultWorkspaceID = defWS.String
+	}
+	if p.Density != "comfortable" {
+		p.Density = "compact"
+	}
+	for _, k := range strings.Split(kinds, ",") {
+		if k = strings.TrimSpace(k); validNotificationKind(k) {
+			p.NotificationKinds = append(p.NotificationKinds, k)
+		}
+	}
+	return p, nil
+}
+
+func (s *Store) SetPreferences(ctx context.Context, userID string, p models.Preferences) error {
+	kinds := ""
+	if len(p.NotificationKinds) > 0 {
+		clean := make([]string, 0, len(p.NotificationKinds))
+		for _, k := range p.NotificationKinds {
+			if k = strings.TrimSpace(k); k != "" {
+				clean = append(clean, k)
+			}
+		}
+		kinds = strings.Join(clean, ",")
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO user_preferences (user_id, theme, default_workspace_id, density, notification_kinds, updated_at) VALUES (?,?,?,?,?,?)
+		ON CONFLICT (user_id) DO UPDATE SET theme = excluded.theme, default_workspace_id = excluded.default_workspace_id,
+			density = excluded.density, notification_kinds = excluded.notification_kinds, updated_at = excluded.updated_at`,
+		userID, p.Theme, p.DefaultWorkspaceID, p.Density, kinds, platform.Now())
 	return err
 }
 
@@ -362,63 +405,3 @@ func (s *Store) RemoveMember(ctx context.Context, workspaceID, userID string) er
 	return err
 }
 
-func (s *Store) Audit(ctx context.Context, actorID, orgID, action, targetType, targetID, metadata, ip, ua string) {
-	_, _ = s.DB.ExecContext(ctx, `INSERT INTO audit_logs (id, actor_user_id, organization_id, action, target_type, target_id, metadata, ip, user_agent, created_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?)`, NewID(), actorID, orgID, action, targetType, targetID, metadata, ip, ua, platform.Now())
-}
-
-func (s *Store) ListAuditLogs(ctx context.Context, orgID string, limit int) ([]models.AuditLog, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT a.id, a.action, a.target_type, a.target_id, COALESCE(u.email,'system'), a.metadata, a.ip, a.created_at
-		FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id
-		WHERE (? = '' OR a.organization_id = ?) ORDER BY a.created_at DESC LIMIT ?`, orgID, orgID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []models.AuditLog{}
-	for rows.Next() {
-		var a models.AuditLog
-		if err := rows.Scan(&a.ID, &a.Action, &a.TargetType, &a.TargetID, &a.ActorEmail, &a.Metadata, &a.IP, &a.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
-}
-
-// ---------------------------------------------------------------------------
-// Notifications
-// ---------------------------------------------------------------------------
-
-func (s *Store) Notify(ctx context.Context, userID, workspaceID, kind, title, body, link string) {
-	_, _ = s.DB.ExecContext(ctx, `INSERT INTO notifications (id, user_id, workspace_id, kind, title, body, link, created_at) VALUES (?,?,?,?,?,?,?,?)`,
-		NewID(), userID, workspaceID, kind, title, body, link, platform.Now())
-}
-
-func (s *Store) ListNotifications(ctx context.Context, userID string, limit int) ([]models.Notification, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, kind, title, body, link, read, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`, userID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []models.Notification{}
-	for rows.Next() {
-		var n models.Notification
-		var read int
-		if err := rows.Scan(&n.ID, &n.Kind, &n.Title, &n.Body, &n.Link, &read, &n.CreatedAt); err != nil {
-			return nil, err
-		}
-		n.Read = read == 1
-		out = append(out, n)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) MarkNotificationsRead(ctx context.Context, userID, id string) error {
-	if id == "" {
-		_, err := s.DB.ExecContext(ctx, `UPDATE notifications SET read = 1 WHERE user_id = ?`, userID)
-		return err
-	}
-	_, err := s.DB.ExecContext(ctx, `UPDATE notifications SET read = 1 WHERE user_id = ? AND id = ?`, userID, id)
-	return err
-}

@@ -435,6 +435,35 @@ export function AppShell({
     setMobileOpen(false);
   }, [pathname]);
 
+  /*
+   * Unify theme and density with the account. The inline boot script can only
+   * read localStorage, so on a device that has never stored a choice the
+   * account preference is applied here once and then persisted locally.
+   */
+  useEffect(() => {
+    const root = document.documentElement;
+    try {
+      if (!localStorage.getItem("lk-theme")) {
+        const preferred = me.preferences?.theme;
+        if (preferred === "light" || preferred === "dark") {
+          root.setAttribute("data-theme", preferred);
+          localStorage.setItem("lk-theme", preferred);
+        } else if (preferred === "system") {
+          const resolved = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+          root.setAttribute("data-theme", resolved);
+        }
+      }
+      if (!localStorage.getItem("lk-density") && me.preferences?.density) {
+        root.setAttribute("data-density", me.preferences.density);
+        localStorage.setItem("lk-density", me.preferences.density);
+      }
+    } catch {
+      /* storage may be unavailable */
+    }
+    // Runs once per mount; later changes are written by the settings form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 4);
     onScroll();
@@ -629,7 +658,7 @@ export function AppShell({
               </Link>
               <ThemeToggle />
               <div className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
-              <UserMenu name={me.user.name} email={me.user.email} />
+              <UserMenu name={me.user.name} email={me.user.email} avatarUrl={me.user.avatar_url} />
             </div>
           </div>
         </header>

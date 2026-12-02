@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, KeyRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
@@ -57,6 +57,8 @@ function PasswordInput({
 export function LoginForm({ nextPath }: { nextPath: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
@@ -69,10 +71,21 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
       const response = await fetch("/api/session/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, code: needsCode ? code.trim() : "" }),
       });
       if (!response.ok) {
-        setError(await readError(response));
+        const payload = (await response.json().catch(() => null)) as
+          | { message?: string; error?: string; totp?: boolean }
+          | null;
+        // The API answers a correct password with `totp_required` until the
+        // second factor is supplied. Reveal the field without treating it as
+        // a failure, and keep the password so the resubmit is one step.
+        if (payload?.error === "totp_required" || payload?.totp) {
+          setNeedsCode(true);
+          setError("");
+          return;
+        }
+        setError(payload?.message ?? payload?.error ?? "The request could not be completed.");
         return;
       }
       router.push(nextPath.startsWith("/app") ? nextPath : "/app");
@@ -96,6 +109,8 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
           autoComplete="email"
           placeholder="you@company.com"
           required
+          readOnly={needsCode}
+          className={cn(needsCode && "opacity-70")}
         />
       </Field>
       <div>
@@ -115,8 +130,32 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
           placeholder="Your password"
         />
       </div>
-      <Button type="submit" loading={loading} className="w-full">
-        Sign in <ArrowRight className="h-4 w-4" aria-hidden="true" />
+      {needsCode ? (
+        <div className="space-y-1.5 rounded-[7px] border border-line bg-shell px-3 py-2.5">
+          <div className="flex items-center gap-1.5">
+            <KeyRound className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            <p className="text-[0.8125rem] font-medium text-ink">Two-factor code</p>
+          </div>
+          <Input
+            id="totp-code"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            placeholder="123456"
+            maxLength={6}
+            autoFocus
+            required
+            className="font-mono tracking-[0.3em]"
+          />
+          <p className="text-[0.75rem] leading-relaxed text-faint">
+            Enter the rotating code from your authenticator app, or a single-use recovery code.
+          </p>
+        </div>
+      ) : null}
+      <Button type="submit" loading={loading} disabled={needsCode && code.trim().length < 6} className="w-full">
+        {needsCode ? "Verify and continue" : "Sign in"}{" "}
+        <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </Button>
       <p className="text-center text-xs text-muted">
         New to LeKnowde?{" "}

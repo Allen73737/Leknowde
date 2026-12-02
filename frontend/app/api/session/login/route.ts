@@ -3,9 +3,9 @@ import { NextResponse } from "next/server";
 import { API_BASE, IS_PRODUCTION, SESSION_COOKIE, SESSION_MAX_AGE } from "@/lib/config";
 
 export async function POST(request: Request) {
-  let body: { email?: string; password?: string };
+  let body: { email?: string; password?: string; code?: string };
   try {
-    body = (await request.json()) as { email?: string; password?: string };
+    body = (await request.json()) as { email?: string; password?: string; code?: string };
   } catch {
     return NextResponse.json({ error: "invalid_request", message: "Invalid request body." }, { status: 400 });
   }
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     upstream = await fetch(`${API_BASE}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ email: body.email, password: body.password }),
+      body: JSON.stringify({ email: body.email, password: body.password, code: body.code ?? "" }),
       cache: "no-store",
     });
   } catch {

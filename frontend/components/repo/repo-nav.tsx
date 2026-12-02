@@ -13,9 +13,11 @@ import { repoNavGroups, repoNavPrimary } from "@/lib/nav";
 /**
  * RepoNav — five permanent tabs plus a grouped overflow menu.
  *
- * Seventeen sections do not belong in one scrolling ribbon. The five surfaces
- * people use constantly stay visible; everything else lives in a labelled
- * three-column menu so the strip stays predictable at every width.
+ * Seventeen sections do not belong in one scrolling ribbon. On wide screens the
+ * five surfaces people use constantly stay visible and everything else lives in
+ * a labelled three-column menu. Below `sm` the ribbon is replaced by a single
+ * labelled control that opens the same menu, so no section is hidden behind an
+ * invisible horizontal scroll.
  */
 export function RepoNav({ repositoryID }: { repositoryID: string }) {
   const pathname = usePathname();
@@ -38,6 +40,13 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
     const href = hrefFor(item.segment);
     return pathname === href || pathname.startsWith(`${href}/`);
   });
+
+  const allSections = [...repoNavPrimary, ...secondary];
+  const activeSection = activePrimary ?? activeSecondary;
+  const activeIndex = activeSection
+    ? allSections.findIndex((item) => item.segment === activeSection.segment)
+    : -1;
+  const ActiveIcon = activeSection?.icon;
 
   useEffect(() => {
     setOpen(false);
@@ -65,7 +74,34 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
 
   return (
     <div ref={wrap} className="relative">
-      <nav aria-label="Repository sections" className="flex items-stretch border-b border-line">
+      {/* Mobile: one labelled control opens the full grouped menu. */}
+      <div className="flex items-stretch border-b border-line sm:hidden">
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          aria-label="Repository sections"
+          className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2.5 text-left text-[0.8125rem] font-medium text-ink"
+        >
+          {ActiveIcon ? <ActiveIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" /> : null}
+          <span className="min-w-0 truncate">{activeSection?.label ?? "Sections"}</span>
+          {activeIndex >= 0 ? (
+            <span className="shrink-0 font-mono text-[0.75rem] text-faint">
+              {String(activeIndex + 1).padStart(2, "0")}/{String(allSections.length).padStart(2, "0")}
+            </span>
+          ) : null}
+          <span className="ml-auto flex shrink-0 items-center gap-1 text-[0.75rem] text-faint">
+            All sections
+            <ChevronDown
+              className={cn("h-3.5 w-3.5 transition-transform duration-200", open && "rotate-180")}
+              aria-hidden="true"
+            />
+          </span>
+        </button>
+      </div>
+
+      <nav aria-label="Repository sections" className="hidden items-stretch border-b border-line sm:flex">
         <div
           className="no-scrollbar -mb-px flex flex-1 items-stretch gap-0.5 overflow-x-auto"
           onMouseLeave={() => setHovered(null)}
@@ -150,89 +186,87 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
               />
             ) : null}
           </button>
-
-          <AnimatePresence>
-          {open ? (
-            <motion.div
-              initial={reduce ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }}
-              animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              style={{ transformOrigin: "top right" }}
-              className="glass-strong edge-light absolute right-0 top-full z-50 mt-1.5 w-[min(52rem,calc(100vw-2rem))] overflow-hidden rounded-[12px] border border-line-strong shadow-pop"
-              role="menu"
-              aria-label="More repository sections"
-            >
-              <div className="flex items-center justify-between border-b border-line bg-shell/60 px-4 py-2">
-                <p className="meta-label">All surfaces</p>
-                <p className="font-mono text-[0.75rem] text-faint">
-                  {secondary.length} views
-                </p>
-              </div>
-              <div className="stagger grid gap-x-2 gap-y-1 p-2 sm:grid-cols-2 xl:grid-cols-3">
-                {repoNavGroups.map((group, groupIndex) => (
-                  <div key={group.label} className="min-w-0 p-1">
-                    <p className="flex items-baseline gap-2 px-2 pb-1.5 pt-1">
-                      <span className="font-mono text-[0.75rem] text-faint">
-                        {String(groupIndex + 1).padStart(2, "0")}
-                      </span>
-                      <span className="meta-label">{group.label}</span>
-                    </p>
-                    <div className="space-y-0.5">
-                      {group.items.map((item) => {
-                        const href = hrefFor(item.segment);
-                        const active = activeSecondary?.segment === item.segment;
-                        const Icon = item.icon;
-                        return (
-                          <Link
-                            key={item.segment}
-                            href={href}
-                            role="menuitem"
-                            aria-current={active ? "page" : undefined}
-                            onClick={() => setOpen(false)}
-                            className={cn(
-                              "group flex items-start gap-2 rounded-[6px] border px-2 py-1.5 transition-colors duration-150",
-                              active
-                                ? "border-line bg-raised text-ink"
-                                : "border-transparent text-muted hover:bg-raised/55 hover:text-ink",
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                "mt-px grid h-6 w-6 shrink-0 place-items-center rounded-[5px] border transition-colors duration-150",
-                                active
-                                  ? "border-accent/30 bg-accent/10"
-                                  : "border-line bg-shell group-hover:border-line-strong",
-                              )}
-                            >
-                              <Icon
-                                className={cn(
-                                  "h-3.5 w-3.5",
-                                  active ? "text-accent" : "text-faint group-hover:text-accent",
-                                )}
-                                aria-hidden="true"
-                              />
-                            </span>
-                            <span className="min-w-0">
-                              <span className="block truncate text-[0.8125rem] font-medium">
-                                {item.label}
-                              </span>
-                              <span className="mt-0.5 block truncate text-[0.75rem] leading-snug text-faint">
-                                {item.description}
-                              </span>
-                            </span>
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </motion.div>
-          ) : null}
-          </AnimatePresence>
         </div>
       </nav>
+
+      <AnimatePresence>
+        {open ? (
+          <motion.div
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }}
+            animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            style={{ transformOrigin: "top right" }}
+            className="glass-strong edge-light absolute right-0 top-full z-50 mt-1.5 w-[min(52rem,calc(100vw-2rem))] overflow-hidden rounded-[12px] border border-line-strong shadow-pop"
+            role="menu"
+            aria-label="Repository sections"
+          >
+            <div className="flex items-center justify-between border-b border-line bg-shell/60 px-4 py-2">
+              <p className="meta-label">All surfaces</p>
+              <p className="font-mono text-[0.75rem] text-faint">{allSections.length} views</p>
+            </div>
+            <div className="stagger grid max-h-[min(70vh,calc(100dvh-9rem))] gap-x-2 gap-y-1 overflow-y-auto p-2 sm:grid-cols-2 xl:grid-cols-3">
+              {repoNavGroups.map((group, groupIndex) => (
+                <div key={group.label} className="min-w-0 p-1">
+                  <p className="flex items-baseline gap-2 px-2 pb-1.5 pt-1">
+                    <span className="font-mono text-[0.75rem] text-faint">
+                      {String(groupIndex + 1).padStart(2, "0")}
+                    </span>
+                    <span className="meta-label">{group.label}</span>
+                  </p>
+                  <div className="space-y-0.5">
+                    {group.items.map((item) => {
+                      const href = hrefFor(item.segment);
+                      const active = activeSecondary?.segment === item.segment;
+                      const Icon = item.icon;
+                      return (
+                        <Link
+                          key={item.segment}
+                          href={href}
+                          role="menuitem"
+                          aria-current={active ? "page" : undefined}
+                          onClick={() => setOpen(false)}
+                          className={cn(
+                            "group flex items-start gap-2 rounded-[6px] border px-2 py-1.5 transition-colors duration-150",
+                            active
+                              ? "border-line bg-raised text-ink"
+                              : "border-transparent text-muted hover:bg-raised/55 hover:text-ink",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "mt-px grid h-6 w-6 shrink-0 place-items-center rounded-[5px] border transition-colors duration-150",
+                              active
+                                ? "border-accent/30 bg-accent/10"
+                                : "border-line bg-shell group-hover:border-line-strong",
+                            )}
+                          >
+                            <Icon
+                              className={cn(
+                                "h-3.5 w-3.5",
+                                active ? "text-accent" : "text-faint group-hover:text-accent",
+                              )}
+                              aria-hidden="true"
+                            />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block truncate text-[0.8125rem] font-medium">
+                              {item.label}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[0.75rem] leading-snug text-faint">
+                              {item.description}
+                            </span>
+                          </span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

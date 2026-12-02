@@ -286,20 +286,42 @@ type SnapshotPayload struct {
 }
 
 type ArchitectureSnapshot struct {
-	ID          string          `json:"id"`
-	RepositoryID string         `json:"repository_id"`
-	Branch      string          `json:"branch"`
-	CommitSHA   string          `json:"commit_sha"`
-	Label       string          `json:"label"`
-	Nodes       int             `json:"nodes"`
-	Edges       int             `json:"edges"`
-	Files       int             `json:"files"`
-	Modules     int             `json:"modules"`
-	Producers   int             `json:"api_producers"`
-	Consumers   int             `json:"api_consumers"`
-	Cycles      int             `json:"cycles"`
-	Payload     SnapshotPayload `json:"payload,omitempty"`
-	CreatedAt   string          `json:"created_at"`
+	ID           string          `json:"id"`
+	RepositoryID string          `json:"repository_id"`
+	Branch       string          `json:"branch"`
+	CommitSHA    string          `json:"commit_sha"`
+	Label        string          `json:"label"`
+	Nodes        int             `json:"nodes"`
+	Edges        int             `json:"edges"`
+	Files        int             `json:"files"`
+	Modules      int             `json:"modules"`
+	Producers    int             `json:"api_producers"`
+	Consumers    int             `json:"api_consumers"`
+	Cycles       int             `json:"cycles"`
+	Payload      SnapshotPayload `json:"payload,omitempty"`
+	// HealthScore is -1 when the snapshot predates health capture.
+	HealthScore   int            `json:"health_score"`
+	HealthGrade   string         `json:"health_grade"`
+	FindingCounts map[string]int `json:"finding_counts"`
+	CreatedAt     string         `json:"created_at"`
+}
+
+// SetSnapshotHealth attaches the deterministic health score and finding counts
+// to the snapshot for a commit. Snapshots are created before findings are
+// recomputed, so this runs as a second, idempotent step.
+func (s *Store) SetSnapshotHealth(ctx context.Context, repoID, branch, commitSHA string, score int, grade string, counts map[string]int) error {
+	if commitSHA == "" {
+		commitSHA = "working-tree"
+	}
+	raw := "{}"
+	if counts != nil {
+		if encoded, err := json.Marshal(counts); err == nil {
+			raw = string(encoded)
+		}
+	}
+	_, err := s.DB.ExecContext(ctx, `UPDATE architecture_snapshots SET health_score = ?, health_grade = ?, finding_counts = ?
+		WHERE repository_id = ? AND branch = ? AND commit_sha = ?`, score, grade, raw, repoID, branch, commitSHA)
+	return err
 }
 
 // CreateArchitectureSnapshot captures a deterministic summary of the current
@@ -426,7 +448,7 @@ func (s *Store) CreateArchitectureSnapshot(ctx context.Context, repoID, branch, 
 		RepositoryID: repoID, Branch: branch, CommitSHA: commitSHA, Label: label,
 		Nodes: nodes, Edges: edges, Files: len(payload.Files), Modules: len(payload.Modules),
 		Producers: len(payload.Producers), Consumers: len(payload.Consumers), Cycles: len(payload.Cycles),
-		Payload: payload, CreatedAt: platform.Now(),
+		Payload: payload, HealthScore: -1, FindingCounts: map[string]int{}, CreatedAt: platform.Now(),
 	}
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO architecture_snapshots
 		(id, repository_id, branch, commit_sha, label, nodes, edges, files, modules, api_producers, api_consumers, cycles, payload, created_at)
@@ -473,7 +495,8 @@ func (s *Store) ListArchitectureSnapshots(ctx context.Context, repoID, branch st
 		limit = 40
 	}
 	q := `SELECT id, repository_id, branch, commit_sha, label, nodes, edges, files, modules,
-		api_producers, api_consumers, cycles, created_at FROM architecture_snapshots WHERE repository_id = ?`
+		api_producers, api_consumers, cycles, health_score, health_grade, finding_counts, created_at
+		FROM architecture_snapshots WHERE repository_id = ?`
 	args := []any{repoID}
 	if branch != "" {
 		q += ` AND branch = ?`
@@ -489,11 +512,14 @@ func (s *Store) ListArchitectureSnapshots(ctx context.Context, repoID, branch st
 	out := []ArchitectureSnapshot{}
 	for rows.Next() {
 		var snap ArchitectureSnapshot
+		var counts string
 		if err := rows.Scan(&snap.ID, &snap.RepositoryID, &snap.Branch, &snap.CommitSHA, &snap.Label,
 			&snap.Nodes, &snap.Edges, &snap.Files, &snap.Modules, &snap.Producers, &snap.Consumers,
-			&snap.Cycles, &snap.CreatedAt); err != nil {
+			&snap.Cycles, &snap.HealthScore, &snap.HealthGrade, &counts, &snap.CreatedAt); err != nil {
 			return nil, err
 		}
+		snap.FindingCounts = map[string]int{}
+		_ = json.Unmarshal([]byte(counts), &snap.FindingCounts)
 		out = append(out, snap)
 	}
 	return out, rows.Err()
@@ -502,17 +528,20 @@ func (s *Store) ListArchitectureSnapshots(ctx context.Context, repoID, branch st
 // GetArchitectureSnapshot loads one snapshot including its payload.
 func (s *Store) GetArchitectureSnapshot(ctx context.Context, id string) (ArchitectureSnapshot, error) {
 	var snap ArchitectureSnapshot
-	var raw string
+	var raw, counts string
 	err := s.DB.QueryRowContext(ctx, `SELECT id, repository_id, branch, commit_sha, label, nodes, edges, files, modules,
-		api_producers, api_consumers, cycles, payload, created_at FROM architecture_snapshots WHERE id = ?`, id).
+		api_producers, api_consumers, cycles, payload, health_score, health_grade, finding_counts, created_at FROM architecture_snapshots WHERE id = ?`, id).
 		Scan(&snap.ID, &snap.RepositoryID, &snap.Branch, &snap.CommitSHA, &snap.Label, &snap.Nodes, &snap.Edges,
-			&snap.Files, &snap.Modules, &snap.Producers, &snap.Consumers, &snap.Cycles, &raw, &snap.CreatedAt)
+			&snap.Files, &snap.Modules, &snap.Producers, &snap.Consumers, &snap.Cycles, &raw,
+			&snap.HealthScore, &snap.HealthGrade, &counts, &snap.CreatedAt)
 	if platform.IsNoRows(err) {
 		return snap, ErrNotFound
 	}
 	if err != nil {
 		return snap, err
 	}
+	snap.FindingCounts = map[string]int{}
+	_ = json.Unmarshal([]byte(counts), &snap.FindingCounts)
 	_ = json.Unmarshal([]byte(raw), &snap.Payload)
 	return snap, nil
 }

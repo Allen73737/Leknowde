@@ -32,6 +32,9 @@ type Claims struct {
 	Email  string `json:"email"`
 	Name   string `json:"name"`
 	OrgID  string `json:"org"`
+	// SessionID links the token to a revocable session row. Tokens issued
+	// before session tracking have no id and are treated as legacy.
+	SessionID string `json:"sid,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -46,12 +49,18 @@ func NewManager(secret string) *Manager {
 }
 
 func (m *Manager) Issue(userID, email, name, orgID string) (string, time.Time, error) {
+	return m.IssueSession(userID, email, name, orgID, "")
+}
+
+// IssueSession issues a token bound to a revocable session id.
+func (m *Manager) IssueSession(userID, email, name, orgID, sessionID string) (string, time.Time, error) {
 	expires := time.Now().Add(m.ttl)
 	claims := Claims{
-		UserID: userID,
-		Email:  email,
-		Name:   name,
-		OrgID:  orgID,
+		UserID:    userID,
+		Email:     email,
+		Name:      name,
+		OrgID:     orgID,
+		SessionID: sessionID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    m.issuer,
 			Subject:   userID,

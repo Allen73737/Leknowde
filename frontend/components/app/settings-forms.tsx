@@ -2,40 +2,61 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Bell,
+  Check,
+  Copy,
   KeyRound,
   Loader2,
   Mail,
+  MonitorSmartphone,
   Save,
   Settings2,
+  ShieldCheck,
   Trash2,
   UserRound,
 } from "lucide-react";
 
+import { Avatar } from "@/components/app/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, InlineNotice } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { apiClient, apiPatch } from "@/lib/client-api";
-import { formatDateTime } from "@/lib/format";
-import type { MeResponse, Workspace } from "@/lib/types";
+import { apiClient, apiPatch, apiPost } from "@/lib/client-api";
+import { formatDateTime, relativeTime } from "@/lib/format";
+import type { MeResponse, SessionsResponse, TOTPStatusResponse, Workspace } from "@/lib/types";
 
 type Feedback = { tone: "success" | "danger" | "neutral"; message: string } | null;
+
+// These are the outcome tones the server actually writes to the notifications
+// table, so every option corresponds to rows that can really arrive.
+const NOTIFICATION_KINDS: { id: string; label: string; description: string }[] = [
+  { id: "success", label: "Success", description: "Completed indexing runs and other finished jobs." },
+  { id: "error", label: "Errors", description: "Failed jobs and failures that need attention." },
+  { id: "warning", label: "Warnings", description: "Degraded health, drift and other non-fatal warnings." },
+  { id: "info", label: "Information", description: "Workspace membership changes and general notices." },
+];
 
 export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: Workspace[] }) {
   const router = useRouter();
   const toast = useToast();
 
   const [name, setName] = useState(me.user.name);
-  const [avatarURL, setAvatarURL] = useState(me.user.avatar_url);
+  const [avatarURL, setAvatarURL] = useState(me.user.avatar_url ?? "");
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<Feedback>(null);
 
   const [theme, setTheme] = useState<string>(me.preferences.theme || "dark");
+  const [density, setDensity] = useState<string>(me.preferences.density || "compact");
   const [defaultWorkspace, setDefaultWorkspace] = useState(me.preferences.default_workspace_id || "");
+  const [kinds, setKinds] = useState<string[]>(
+    me.preferences.notification_kinds?.length
+      ? me.preferences.notification_kinds
+      : NOTIFICATION_KINDS.map((kind) => kind.id),
+  );
   const [prefBusy, setPrefBusy] = useState(false);
   const [prefFeedback, setPrefFeedback] = useState<Feedback>(null);
 
@@ -43,12 +64,47 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
   const [resetFeedback, setResetFeedback] = useState<Feedback>(null);
   const [devToken, setDevToken] = useState("");
 
+  const [sessions, setSessions] = useState<SessionsResponse | null>(null);
+  const [sessionBusy, setSessionBusy] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState("");
+
+  const [totp, setTotp] = useState<TOTPStatusResponse | null>(null);
+  const [totpSecret, setTotpSecret] = useState("");
+  const [totpURL, setTotpURL] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [totpBusy, setTotpBusy] = useState(false);
+  const [totpError, setTotpError] = useState("");
+  const [disablePassword, setDisablePassword] = useState("");
+  const [disableCode, setDisableCode] = useState("");
+
   const [confirmText, setConfirmText] = useState("");
   const [password, setPassword] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteFeedback, setDeleteFeedback] = useState<Feedback>(null);
 
   const org = "name" in me.organization ? me.organization.name : "No organization";
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [sessionResponse, totpResponse] = await Promise.all([
+          apiClient<SessionsResponse>("/users/me/sessions"),
+          apiClient<TOTPStatusResponse>("/auth/totp"),
+        ]);
+        if (!cancelled) {
+          setSessions(sessionResponse);
+          setTotp(totpResponse);
+        }
+      } catch (cause) {
+        if (!cancelled) setSessionError(cause instanceof Error ? cause.message : "Could not load account security.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function saveProfile(event: React.FormEvent) {
     event.preventDefault();
@@ -76,7 +132,12 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
     try {
       await apiClient("/users/me/preferences", {
         method: "PUT",
-        body: JSON.stringify({ theme, default_workspace_id: defaultWorkspace }),
+        body: JSON.stringify({
+          theme,
+          density,
+          default_workspace_id: defaultWorkspace,
+          notification_kinds: kinds,
+        }),
       });
       if (theme === "light" || theme === "dark") {
         document.documentElement.setAttribute("data-theme", theme);
@@ -86,11 +147,13 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
         document.documentElement.setAttribute("data-theme", resolved);
         window.localStorage.removeItem("lk-theme");
       }
-      setPrefFeedback({ tone: "success", message: "Preferences saved. The header toggle still controls this browser." });
+      document.documentElement.setAttribute("data-density", density);
+      window.localStorage.setItem("lk-density", density);
+      setPrefFeedback({ tone: "success", message: "Preferences saved to your account." });
       toast.push({
         tone: "success",
         title: "Preferences saved",
-        description: "Theme and default workspace are stored on your account.",
+        description: "Theme, density, workspace and notification kinds are stored on your account.",
       });
       router.refresh();
     } catch (cause) {
@@ -101,6 +164,12 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
     } finally {
       setPrefBusy(false);
     }
+  }
+
+  function toggleKind(id: string) {
+    setKinds((current) =>
+      current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
+    );
   }
 
   async function sendReset() {
@@ -136,6 +205,88 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
     }
   }
 
+  async function revokeSession(id: string) {
+    setSessionBusy(id || "others");
+    setSessionError("");
+    try {
+      await apiPost("/users/me/sessions/revoke", { id });
+      const next = await apiClient<SessionsResponse>("/users/me/sessions");
+      setSessions(next);
+      toast.push({ tone: "success", title: id ? "Session revoked" : "Other sessions revoked" });
+    } catch (cause) {
+      setSessionError(cause instanceof Error ? cause.message : "Could not revoke the session.");
+    } finally {
+      setSessionBusy(null);
+    }
+  }
+
+  async function beginTOTP() {
+    setTotpBusy(true);
+    setTotpError("");
+    setRecoveryCodes([]);
+    try {
+      const response = await apiClient<{ secret: string; otpauth_url: string }>("/auth/totp/setup", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setTotpSecret(response.secret);
+      setTotpURL(response.otpauth_url);
+      setTotpCode("");
+    } catch (cause) {
+      setTotpError(cause instanceof Error ? cause.message : "Could not start enrolment.");
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  async function enableTOTP() {
+    setTotpBusy(true);
+    setTotpError("");
+    try {
+      const response = await apiClient<{ recovery_codes: string[] }>("/auth/totp/enable", {
+        method: "POST",
+        body: JSON.stringify({ code: totpCode.trim() }),
+      });
+      setRecoveryCodes(response.recovery_codes ?? []);
+      setTotpSecret("");
+      setTotpURL("");
+      setTotpCode("");
+      setTotp(await apiClient<TOTPStatusResponse>("/auth/totp"));
+      setSessions(await apiClient<SessionsResponse>("/users/me/sessions"));
+      toast.push({ tone: "success", title: "Two-factor authentication enabled" });
+    } catch (cause) {
+      setTotpError(cause instanceof Error ? cause.message : "Could not enable two-factor authentication.");
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  async function disableTOTP() {
+    setTotpBusy(true);
+    setTotpError("");
+    try {
+      await apiPost("/auth/totp/disable", { password: disablePassword, code: disableCode.trim() });
+      setDisablePassword("");
+      setDisableCode("");
+      setRecoveryCodes([]);
+      setTotp(await apiClient<TOTPStatusResponse>("/auth/totp"));
+      toast.push({ tone: "success", title: "Two-factor authentication disabled" });
+    } catch (cause) {
+      setTotpError(cause instanceof Error ? cause.message : "Could not disable two-factor authentication.");
+    } finally {
+      setTotpBusy(false);
+    }
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.push({ title: "Copied" });
+    } catch {
+      toast.push({ tone: "danger", title: "Copy failed", description: "Select the text and copy it manually." });
+    }
+  }
+
   async function deleteAccount(event: React.FormEvent) {
     event.preventDefault();
     setDeleteBusy(true);
@@ -166,6 +317,15 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
             icon={<UserRound className="h-4 w-4" aria-hidden="true" />}
           />
           <form onSubmit={saveProfile} className="flex flex-1 flex-col gap-3 px-4 py-3">
+            <div className="flex items-center gap-3">
+              <Avatar name={name || me.user.name} src={avatarURL} size={40} />
+              <div className="min-w-0">
+                <p className="truncate text-[0.875rem] font-medium text-ink">{name || me.user.name}</p>
+                <p className="truncate font-mono text-[0.75rem] text-faint">
+                  {avatarURL ? "Image rendered directly from the URL" : "Initials are shown until an image is set"}
+                </p>
+              </div>
+            </div>
             <Field label="Display name" htmlFor="profile-name">
               <Input
                 id="profile-name"
@@ -217,17 +377,25 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
         <Card className="flex flex-col">
           <CardHeader
             title="Preferences"
-            description="Stored on your account. The default workspace is a convenience selection, not an access grant."
+            description="Stored on your account. Density changes padding only, never type size."
             icon={<Settings2 className="h-4 w-4" aria-hidden="true" />}
           />
           <form onSubmit={savePreferences} className="flex flex-1 flex-col gap-3 px-4 py-3">
-            <Field label="Preferred theme" htmlFor="pref-theme" hint="System follows this device's colour scheme.">
-              <Select id="pref-theme" value={theme} onChange={(event) => setTheme(event.target.value)}>
-                <option value="dark">Dark</option>
-                <option value="light">Light</option>
-                <option value="system">System</option>
-              </Select>
-            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Preferred theme" htmlFor="pref-theme" hint="System follows this device.">
+                <Select id="pref-theme" value={theme} onChange={(event) => setTheme(event.target.value)}>
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                  <option value="system">System</option>
+                </Select>
+              </Field>
+              <Field label="Row density" htmlFor="pref-density" hint="Padding only; text stays 12px or larger.">
+                <Select id="pref-density" value={density} onChange={(event) => setDensity(event.target.value)}>
+                  <option value="compact">Compact</option>
+                  <option value="comfortable">Comfortable</option>
+                </Select>
+              </Field>
+            </div>
             <Field
               label="Default workspace"
               htmlFor="pref-workspace"
@@ -251,10 +419,267 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
                 {prefFeedback.message}
               </InlineNotice>
             ) : null}
-            <Button type="submit" size="sm" loading={prefBusy} className="mt-auto self-start">
+            {kinds.length === 0 ? (
+              <InlineNotice tone="warning">
+                Select at least one notification kind. An empty list is stored as “all kinds”, so saving nothing would
+                not mute everything.
+              </InlineNotice>
+            ) : null}
+            <Button
+              type="submit"
+              size="sm"
+              loading={prefBusy}
+              disabled={kinds.length === 0}
+              className="mt-auto self-start"
+            >
               <Save className="h-3.5 w-3.5" aria-hidden="true" /> Save preferences
             </Button>
           </form>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader
+          title="Notification kinds"
+          description="Choose which events appear in the bell and on the notifications page. Unticked kinds are not written for your account."
+          icon={<Bell className="h-4 w-4" aria-hidden="true" />}
+          action={
+            <Badge tone={kinds.length === NOTIFICATION_KINDS.length ? "neutral" : "accent"}>
+              {kinds.length}/{NOTIFICATION_KINDS.length} on
+            </Badge>
+          }
+        />
+        <div className="grid gap-2 px-4 py-3 sm:grid-cols-2 xl:grid-cols-3">
+          {NOTIFICATION_KINDS.map((kind) => {
+            const checked = kinds.includes(kind.id);
+            return (
+              <label
+                key={kind.id}
+                className="flex cursor-pointer items-start gap-2.5 rounded-[6px] border border-line bg-surface px-3 py-2.5 transition-colors hover:border-line-strong"
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleKind(kind.id)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+                />
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-[0.8125rem] font-medium text-ink">
+                    {kind.label}
+                    {checked ? <Check className="h-3 w-3 text-accent" aria-hidden="true" /> : null}
+                  </span>
+                  <span className="mt-0.5 block text-[0.75rem] leading-snug text-faint">{kind.description}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
+          <p className="text-[0.75rem] text-faint">
+            Changes are saved with the preferences button above. Existing notifications are not deleted. At least one
+            kind must stay selected.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={prefBusy}
+            onClick={() => setKinds(NOTIFICATION_KINDS.map((kind) => kind.id))}
+          >
+            Select all kinds
+          </Button>
+        </div>
+      </Card>
+
+      <div className="grid gap-2 lg:grid-cols-2">
+        <Card className="flex flex-col">
+          <CardHeader
+            title="Two-factor authentication"
+            description="TOTP (RFC 6238): a 6-digit code from an authenticator app, checked with ±30 seconds of drift tolerance."
+            icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />}
+            action={
+              <Badge tone={totp?.enabled ? "success" : "neutral"}>{totp?.enabled ? "enabled" : "off"}</Badge>
+            }
+          />
+          <div className="flex flex-1 flex-col gap-3 px-4 py-3">
+            {totpError ? <InlineNotice tone="danger">{totpError}</InlineNotice> : null}
+
+            {recoveryCodes.length > 0 ? (
+              <InlineNotice tone="warning" title="Save these recovery codes">
+                <p className="text-[0.8125rem] leading-relaxed">
+                  Each code works once if you lose access to your authenticator. They are shown only now.
+                </p>
+                <div className="mt-2 grid grid-cols-2 gap-1 font-mono text-[0.75rem] text-ink">
+                  {recoveryCodes.map((code) => (
+                    <span key={code} className="rounded-[4px] border border-line bg-surface px-1.5 py-1">
+                      {code}
+                    </span>
+                  ))}
+                </div>
+                <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => void copy(recoveryCodes.join("\n"))}>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy codes
+                </Button>
+              </InlineNotice>
+            ) : null}
+
+            {totp?.enabled ? (
+              <>
+                <p className="text-[0.8125rem] leading-relaxed text-muted">
+                  Enabled. {totp.recovery_remaining} recovery code{totp.recovery_remaining === 1 ? "" : "s"} remaining.
+                  Disabling requires your password and a current code.
+                </p>
+                <Field label="Current password" htmlFor="totp-disable-password">
+                  <Input
+                    id="totp-disable-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={disablePassword}
+                    onChange={(event) => setDisablePassword(event.target.value)}
+                  />
+                </Field>
+                <Field label="Authenticator or recovery code" htmlFor="totp-disable-code">
+                  <Input
+                    id="totp-disable-code"
+                    value={disableCode}
+                    onChange={(event) => setDisableCode(event.target.value)}
+                    placeholder="123456"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    className="font-mono"
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="danger"
+                  loading={totpBusy}
+                  disabled={!disablePassword || !disableCode.trim()}
+                  onClick={() => void disableTOTP()}
+                  className="mt-auto self-start"
+                >
+                  Disable two-factor authentication
+                </Button>
+              </>
+            ) : totpSecret ? (
+              <>
+                <p className="text-[0.8125rem] leading-relaxed text-muted">
+                  Add this secret to your authenticator app, then confirm a generated code. The secret is stored encrypted
+                  and is never shown again after enrolment.
+                </p>
+                <div className="rounded-[6px] border border-line bg-shell px-3 py-2">
+                  <p className="meta-label">Secret</p>
+                  <p className="mt-1 break-all font-mono text-[0.8125rem] text-ink">{totpSecret}</p>
+                  <Button type="button" size="sm" variant="ghost" className="mt-1" onClick={() => void copy(totpSecret)}>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy secret
+                  </Button>
+                </div>
+                <Field label="otpauth URL" htmlFor="totp-url" hint="Paste into an authenticator that accepts a URI.">
+                  <Input id="totp-url" value={totpURL} readOnly className="font-mono text-[0.75rem]" />
+                </Field>
+                <Field label="6-digit code" htmlFor="totp-code">
+                  <Input
+                    id="totp-code"
+                    value={totpCode}
+                    onChange={(event) => setTotpCode(event.target.value)}
+                    placeholder="123456"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    className="font-mono tracking-[0.3em]"
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  size="sm"
+                  loading={totpBusy}
+                  disabled={totpCode.trim().length !== 6}
+                  onClick={() => void enableTOTP()}
+                  className="mt-auto self-start"
+                >
+                  Confirm and enable
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="text-[0.8125rem] leading-relaxed text-muted">
+                  Add a second factor to this account. Sign-in will then require the password and a rotating code.
+                  Enabling signs out every other device.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  loading={totpBusy}
+                  onClick={() => void beginTOTP()}
+                  className="mt-auto self-start"
+                >
+                  Begin setup
+                </Button>
+              </>
+            )}
+          </div>
+        </Card>
+
+        <Card className="flex flex-col">
+          <CardHeader
+            title="Active sessions"
+            description="Every sign-in creates a revocable session. Only a SHA-256 digest of the token is stored."
+            icon={<MonitorSmartphone className="h-4 w-4" aria-hidden="true" />}
+            action={<Badge tone="neutral">{sessions?.count ?? 0}</Badge>}
+          />
+          <div className="flex flex-1 flex-col gap-3 px-4 py-3">
+            {sessionError ? <InlineNotice tone="danger">{sessionError}</InlineNotice> : null}
+            {sessions === null && !sessionError ? (
+              <p className="flex items-center gap-2 text-[0.8125rem] text-faint">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Loading sessions…
+              </p>
+            ) : null}
+            {sessions && sessions.sessions.length === 0 ? (
+              <p className="text-[0.8125rem] text-faint">
+                No tracked sessions. Tokens issued before session tracking remain valid until they expire.
+              </p>
+            ) : null}
+            <ul className="divide-y divide-line rounded-[6px] border border-line">
+              {sessions?.sessions.map((session) => (
+                <li key={session.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-2 text-[0.8125rem] text-ink">
+                      <span className="truncate font-mono text-[0.75rem]">{session.ip || "unknown IP"}</span>
+                      {session.current ? <Badge tone="accent">this device</Badge> : null}
+                    </p>
+                    <p className="mt-0.5 truncate text-[0.75rem] text-faint" title={session.user_agent}>
+                      {session.user_agent || "No user agent recorded"}
+                    </p>
+                    <p className="mt-0.5 text-[0.75rem] text-faint">
+                      Signed in {formatDateTime(session.created_at)} · last seen {relativeTime(session.last_seen_at)}
+                    </p>
+                  </div>
+                  {!session.current ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      loading={sessionBusy === session.id}
+                      onClick={() => void revokeSession(session.id)}
+                    >
+                      Revoke
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="mt-auto self-start"
+              loading={sessionBusy === "others"}
+              disabled={!sessions || sessions.count <= 1}
+              onClick={() => void revokeSession("")}
+            >
+              Sign out other devices
+            </Button>
+          </div>
         </Card>
       </div>
 
@@ -296,13 +721,13 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
         <Card className="flex flex-col">
           <CardHeader
             title="Session"
-            description="Sessions are bearer tokens stored in an httpOnly cookie by the frontend."
+            description="Signing out revokes this device's session server-side, not just the cookie."
             icon={<AlertTriangle className="h-4 w-4" aria-hidden="true" />}
           />
           <div className="flex flex-1 flex-col gap-3 px-4 py-3">
             <p className="text-[0.8125rem] leading-relaxed text-muted">
-              Signing out clears the session cookie and records a logout in the audit log. Tokens are not refreshed
-              automatically; when the session expires you are redirected to sign in again.
+              Tokens are not refreshed automatically; when the session expires you are redirected to sign in again.
+              Revoking a session here invalidates its token immediately.
             </p>
             <Button
               type="button"
@@ -323,7 +748,7 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
       <Card className="border-danger/30">
         <CardHeader
           title="Delete account"
-          description="Permanent. Provider tokens and reset tokens are revoked. Repositories in shared workspaces stay available to other members."
+          description="Permanent. Provider tokens, sessions and reset tokens are revoked. Repositories in shared workspaces stay available to other members."
           icon={<Trash2 className="h-4 w-4 text-danger" aria-hidden="true" />}
         />
         <form onSubmit={deleteAccount} className="flex flex-1 flex-col gap-3 px-4 py-3">

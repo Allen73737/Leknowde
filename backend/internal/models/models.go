@@ -247,14 +247,36 @@ type Notification struct {
 }
 
 type AuditLog struct {
-	ID        string `json:"id"`
-	Action    string `json:"action"`
+	ID         string `json:"id"`
+	Action     string `json:"action"`
 	TargetType string `json:"target_type"`
-	TargetID  string `json:"target_id"`
+	TargetID   string `json:"target_id"`
 	ActorEmail string `json:"actor_email"`
-	Metadata  string `json:"metadata"`
-	IP        string `json:"ip"`
-	CreatedAt string `json:"created_at"`
+	Metadata   string `json:"metadata"`
+	IP         string `json:"ip"`
+	CreatedAt  string `json:"created_at"`
+	// EntryHash is the tamper-evident digest for this row. Legacy rows written
+	// before hash chaining was introduced carry an empty value.
+	EntryHash string `json:"entry_hash,omitempty"`
+}
+
+// Session is one issued login token. The raw token is never stored; only its
+// SHA-256 digest, so a database read cannot be replayed as a credential.
+type Session struct {
+	ID         string `json:"id"`
+	IP         string `json:"ip"`
+	UserAgent  string `json:"user_agent"`
+	CreatedAt  string `json:"created_at"`
+	LastSeenAt string `json:"last_seen_at"`
+	Current    bool   `json:"current"`
+}
+
+// Preferences is the account-level UI and notification configuration.
+type Preferences struct {
+	Theme              string   `json:"theme"`
+	DefaultWorkspaceID string   `json:"default_workspace_id"`
+	Density            string   `json:"density"`
+	NotificationKinds  []string `json:"notification_kinds"`
 }
 
 type Embedding struct {

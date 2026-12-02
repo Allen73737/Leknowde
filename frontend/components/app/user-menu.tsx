@@ -6,10 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, ChevronDown, Keyboard, LogOut, Rows3, Settings, UserRound } from "lucide-react";
 
-import { cn, initials } from "@/lib/format";
+import { cn } from "@/lib/format";
 import { useReducedMotionSafe } from "@/lib/use-reduced-motion";
+import { apiClient } from "@/lib/client-api";
+import { Avatar } from "@/components/app/avatar";
 
-export function UserMenu({ name, email }: { name: string; email: string }) {
+export function UserMenu({ name, email, avatarUrl }: { name: string; email: string; avatarUrl?: string | null }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [density, setDensity] = useState<"compact" | "comfortable">("compact");
@@ -43,6 +45,12 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
     }
     setDensity(next);
     setOpen(false);
+    // Persist to the account as well, so the choice follows the user to other
+    // browsers. The local attribute is applied first so the toggle is instant.
+    void apiClient("/users/me/preferences", {
+      method: "PUT",
+      body: JSON.stringify({ density: next }),
+    }).catch(() => undefined);
   }
 
   async function logout() {
@@ -64,8 +72,8 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
         aria-haspopup="menu"
         className="tap-target flex items-center gap-2 rounded-[6px] border border-transparent px-1 py-0.5 text-left transition-colors hover:border-line hover:bg-raised"
       >
-        <span className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-accent/25 bg-accent/15 font-mono text-[0.75rem] font-medium text-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]">
-          {initials(name)}
+        <span className="flex h-6 w-6 items-center justify-center">
+          <Avatar name={name} src={avatarUrl} size={24} />
         </span>
         <span className="hidden min-w-0 sm:block">
           <span className="block truncate text-[0.75rem] font-medium text-ink">{name}</span>

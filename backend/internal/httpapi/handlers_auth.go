@@ -26,6 +26,21 @@ func validEmail(email string) bool {
 	return err == nil && strings.Contains(email, "@") && len(email) < 254
 }
 
+// issueSession records a revocable session row and returns a token bound to it.
+func (s *Server) issueSession(c *gin.Context, record store.UserRecord) (string, string, error) {
+	ctx := c.Request.Context()
+	sessionID, err := s.store.CreateSession(ctx, record.ID, c.ClientIP(), c.Request.UserAgent())
+	if err != nil {
+		return "", "", err
+	}
+	token, expires, err := s.auth.IssueSession(record.ID, record.Email, record.Name, record.OrgID, sessionID)
+	if err != nil {
+		return "", "", err
+	}
+	_ = s.store.SetSessionToken(ctx, sessionID, secure.HashToken(token))
+	return token, platform.FormatTS(expires), nil
+}
+
 func (s *Server) handleRegister(c *gin.Context) {
 	var req registerRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -65,16 +80,20 @@ func (s *Server) handleRegister(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "registration_failed", "Account created but session could not start.")
 		return
 	}
-	token, expires, err := s.auth.Issue(record.ID, record.Email, record.Name, record.OrgID)
+	token, expiresAt, err := s.issueSession(c, record)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "session_failed", "Could not issue a session.")
 		return
 	}
-	s.audit(c, "user.register", "user", record.ID, "{}")
+	// Registration is unauthenticated, so the request has no org/user context
+	// yet; pass the freshly created record's values explicitly.
+	s.store.Audit(c.Request.Context(), record.ID, record.OrgID, "user.register", "user", record.ID, "{}",
+		c.ClientIP(), c.Request.UserAgent())
 	c.JSON(http.StatusCreated, gin.H{
 		"token":      token,
-		"expires_at": platform.FormatTS(expires),
-		"user":       gin.H{"id": record.ID, "email": record.Email, "name": record.Name, "created_at": record.CreatedAt},
+		"expires_at": expiresAt,
+		"user": gin.H{"id": record.ID, "email": record.Email, "name": record.Name,
+			"avatar_url": record.AvatarURL, "totp_enabled": record.TOTPEnabled, "created_at": record.CreatedAt},
 		"organization_id": record.OrgID,
 	})
 }
@@ -83,6 +102,7 @@ func (s *Server) handleLogin(c *gin.Context) {
 	var req struct {
 		Email    string `json:"email" binding:"required"`
 		Password string `json:"password" binding:"required"`
+		Code     string `json:"code"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_request", "Email and password are required.")
@@ -94,21 +114,48 @@ func (s *Server) handleLogin(c *gin.Context) {
 		fail(c, http.StatusUnauthorized, "invalid_credentials", "The email or password is incorrect.")
 		return
 	}
-	token, expires, err := s.auth.Issue(record.ID, record.Email, record.Name, record.OrgID)
+	if record.TOTPEnabled {
+		if strings.TrimSpace(req.Code) == "" {
+			// 401 with a distinct code lets the client reveal the second step
+			// without confirming whether the password was correct to anyone
+			// who cannot already sign in.
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"error":   "totp_required",
+				"message": "Enter the 6-digit code from your authenticator app.",
+				"totp":    true,
+			})
+			return
+		}
+		ok, verr := s.verifySecondFactor(c, record, req.Code)
+		if verr != nil || !ok {
+			s.store.Audit(c.Request.Context(), record.ID, record.OrgID, "user.login_failed_totp", "user", record.ID, "{}",
+				c.ClientIP(), c.Request.UserAgent())
+			fail(c, http.StatusUnauthorized, "invalid_totp", "That code is not valid. Try the next one from your app.")
+			return
+		}
+	}
+	token, expiresAt, err := s.issueSession(c, record)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "session_failed", "Could not issue a session.")
 		return
 	}
-	s.audit(c, "user.login", "user", record.ID, "{}")
+	// Login is unauthenticated until this point; use the record's organization
+	// so the event lands in the same ledger as the rest of the account's work.
+	s.store.Audit(c.Request.Context(), record.ID, record.OrgID, "user.login", "user", record.ID, "{}",
+		c.ClientIP(), c.Request.UserAgent())
 	ok(c, gin.H{
 		"token":      token,
-		"expires_at": platform.FormatTS(expires),
-		"user":       gin.H{"id": record.ID, "email": record.Email, "name": record.Name, "avatar_url": record.AvatarURL, "created_at": record.CreatedAt},
+		"expires_at": expiresAt,
+		"user": gin.H{"id": record.ID, "email": record.Email, "name": record.Name,
+			"avatar_url": record.AvatarURL, "totp_enabled": record.TOTPEnabled, "created_at": record.CreatedAt},
 		"organization_id": record.OrgID,
 	})
 }
 
 func (s *Server) handleLogout(c *gin.Context) {
+	if sid := sessionID(c); sid != "" {
+		_ = s.store.RevokeSession(c.Request.Context(), userID(c), sid, "")
+	}
 	s.audit(c, "user.logout", "user", userID(c), "{}")
 	ok(c, gin.H{"status": "signed_out"})
 }
@@ -123,15 +170,22 @@ func (s *Server) handleMe(c *gin.Context) {
 	if err != nil {
 		org = models.Organization{}
 	}
-	theme, defaultWS, _ := s.store.GetPreferences(c.Request.Context(), record.ID)
+	prefs, _ := s.store.GetPreferencesFull(c.Request.Context(), record.ID)
+	s.store.TouchSession(c.Request.Context(), sessionID(c))
 	orgPayload := gin.H{}
 	if org.ID != "" {
 		orgPayload = gin.H{"id": org.ID, "name": org.Name, "slug": org.Slug, "role": org.Role}
 	}
 	ok(c, gin.H{
-		"user":            gin.H{"id": record.ID, "email": record.Email, "name": record.Name, "avatar_url": record.AvatarURL, "created_at": record.CreatedAt},
-		"organization":    orgPayload,
-		"preferences":     gin.H{"theme": theme, "default_workspace_id": defaultWS},
+		"user": gin.H{"id": record.ID, "email": record.Email, "name": record.Name,
+			"avatar_url": record.AvatarURL, "totp_enabled": record.TOTPEnabled, "created_at": record.CreatedAt},
+		"organization": orgPayload,
+		"preferences": gin.H{
+			"theme":                prefs.Theme,
+			"default_workspace_id": prefs.DefaultWorkspaceID,
+			"density":              prefs.Density,
+			"notification_kinds":   prefs.NotificationKinds,
+		},
 	})
 }
 
@@ -176,35 +230,71 @@ func (s *Server) handleDeleteAccount(c *gin.Context) {
 		fail(c, http.StatusInternalServerError, "delete_failed", "Could not delete the account.")
 		return
 	}
-	ok(c, gin.H{"status": "deleted", "note": "Provider tokens and password reset tokens were revoked. Repositories in shared workspaces remain available to other members."})
+	ok(c, gin.H{"status": "deleted", "note": "Provider tokens, sessions and password reset tokens were revoked. Repositories in shared workspaces remain available to other members."})
 }
 
 func (s *Server) handleGetPreferences(c *gin.Context) {
-	theme, ws, err := s.store.GetPreferences(c.Request.Context(), userID(c))
+	prefs, err := s.store.GetPreferencesFull(c.Request.Context(), userID(c))
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "load_failed", "Could not load preferences.")
 		return
 	}
-	ok(c, gin.H{"theme": theme, "default_workspace_id": ws})
+	ok(c, gin.H{"theme": prefs.Theme, "default_workspace_id": prefs.DefaultWorkspaceID,
+		"density": prefs.Density, "notification_kinds": prefs.NotificationKinds,
+		"available_notification_kinds": store.NotificationKinds})
 }
 
 func (s *Server) handleSetPreferences(c *gin.Context) {
 	var req struct {
-		Theme              string `json:"theme"`
-		DefaultWorkspaceID string `json:"default_workspace_id"`
+		Theme              string    `json:"theme"`
+		DefaultWorkspaceID string    `json:"default_workspace_id"`
+		Density            string    `json:"density"`
+		NotificationKinds  *[]string `json:"notification_kinds"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_request", "Invalid preferences payload.")
 		return
 	}
-	if req.Theme != "dark" && req.Theme != "light" && req.Theme != "system" {
-		req.Theme = "dark"
+	current, err := s.store.GetPreferencesFull(c.Request.Context(), userID(c))
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load_failed", "Could not load preferences.")
+		return
 	}
-	if err := s.store.SetPreferences(c.Request.Context(), userID(c), req.Theme, req.DefaultWorkspaceID); err != nil {
+	next := current
+	if req.Theme != "" {
+		if req.Theme != "dark" && req.Theme != "light" && req.Theme != "system" {
+			req.Theme = "dark"
+		}
+		next.Theme = req.Theme
+	}
+	if req.DefaultWorkspaceID != "" {
+		next.DefaultWorkspaceID = req.DefaultWorkspaceID
+	}
+	if req.Density != "" {
+		if req.Density != "comfortable" {
+			req.Density = "compact"
+		}
+		next.Density = req.Density
+	}
+	if req.NotificationKinds != nil {
+		valid := map[string]bool{}
+		for _, k := range store.NotificationKinds {
+			valid[k] = true
+		}
+		clean := []string{}
+		for _, k := range *req.NotificationKinds {
+			if valid[strings.TrimSpace(k)] {
+				clean = append(clean, strings.TrimSpace(k))
+			}
+		}
+		next.NotificationKinds = clean
+	}
+	if err := s.store.SetPreferences(c.Request.Context(), userID(c), next); err != nil {
 		fail(c, http.StatusInternalServerError, "update_failed", "Could not save preferences.")
 		return
 	}
-	ok(c, gin.H{"theme": req.Theme, "default_workspace_id": req.DefaultWorkspaceID})
+	ok(c, gin.H{"theme": next.Theme, "default_workspace_id": next.DefaultWorkspaceID,
+		"density": next.Density, "notification_kinds": next.NotificationKinds})
 }
 
 func (s *Server) handleForgotPassword(c *gin.Context) {
@@ -255,7 +345,13 @@ func (s *Server) handleResetPassword(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "invalid_token", "This reset link is invalid or has expired.")
 		return
 	}
-	s.store.Audit(c.Request.Context(), uid, "", "user.password_reset", "user", uid, "{}", c.ClientIP(), c.Request.UserAgent())
+	// A password reset invalidates every existing session.
+	s.store.RevokeAllSessions(c.Request.Context(), uid)
+	resetOrg := ""
+	if record, uerr := s.store.GetUserByID(c.Request.Context(), uid); uerr == nil {
+		resetOrg = record.OrgID
+	}
+	s.store.Audit(c.Request.Context(), uid, resetOrg, "user.password_reset", "user", uid, "{}", c.ClientIP(), c.Request.UserAgent())
 	ok(c, gin.H{"status": "password_updated"})
 }
 

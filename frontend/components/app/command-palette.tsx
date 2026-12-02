@@ -31,7 +31,13 @@ import { apiClient, apiPost } from "@/lib/client-api";
 import { cn } from "@/lib/format";
 import { currentTheme, toggleTheme } from "@/lib/theme";
 import { accountNav, repoNav, workspaceNav } from "@/lib/nav";
-import type { DashboardResponse, Repository, SearchResponse, Workspace } from "@/lib/types";
+import type {
+  DashboardResponse,
+  Repository,
+  SearchResponse,
+  SymbolSearchResponse,
+  Workspace,
+} from "@/lib/types";
 
 type Group =
   | "Recent"
@@ -40,7 +46,8 @@ type Group =
   | "This repository"
   | "Repositories"
   | "Files"
-  | "Symbols";
+  | "Symbols"
+  | "Symbols · organization";
 
 type Item = {
   id: string;
@@ -211,9 +218,14 @@ export function CommandPalette({
     return () => window.clearTimeout(timer);
   }, [open]);
 
-  /* Debounced repository search for files and symbols. */
+  /*
+   * Debounced search. Inside a repository we ask for files and symbols in that
+   * repository; everywhere we also ask the organization-wide symbol index, so a
+   * function can be found without first navigating into the right repo. Each
+   * side fails independently so one slow endpoint cannot blank the palette.
+   */
   useEffect(() => {
-    if (!open || !repositoryID || commandMode || term.length < 2) {
+    if (!open || commandMode || term.length < 2) {
       setRemote([]);
       setSearching(false);
       return;
@@ -221,12 +233,19 @@ export function CommandPalette({
     let cancelled = false;
     setSearching(true);
     const timer = window.setTimeout(async () => {
+      const [repoResult, orgResult] = await Promise.all([
+        repositoryID
+          ? apiClient<SearchResponse>(
+              `/repositories/${repositoryID}/search?q=${encodeURIComponent(term)}`,
+            ).catch(() => null)
+          : Promise.resolve(null),
+        apiClient<SymbolSearchResponse>(
+          `/search/symbols?q=${encodeURIComponent(term)}&limit=12`,
+        ).catch(() => null),
+      ]);
+      if (cancelled) return;
       try {
-        const response = await apiClient<SearchResponse>(
-          `/repositories/${repositoryID}/search?q=${encodeURIComponent(term)}`,
-        );
-        if (cancelled) return;
-        const files: Item[] = (response.files ?? []).slice(0, 6).map((file) => ({
+        const files: Item[] = (repoResult?.files ?? []).slice(0, 6).map((file) => ({
           id: `file-${file.path}`,
           label: file.path,
           hint: file.line ? `line ${file.line}` : `${file.matches} matches`,
@@ -234,7 +253,7 @@ export function CommandPalette({
           group: "Files",
           href: `/app/repositories/${repositoryID}/explorer?path=${encodeURIComponent(file.path)}`,
         }));
-        const symbols: Item[] = (response.symbols ?? []).slice(0, 6).map((symbol) => ({
+        const localSymbols: Item[] = (repoResult?.symbols ?? []).slice(0, 6).map((symbol) => ({
           id: `symbol-${symbol.id}`,
           label: symbol.name,
           hint: `${symbol.kind} · ${symbol.file_path}`,
@@ -242,9 +261,19 @@ export function CommandPalette({
           group: "Symbols",
           href: `/app/repositories/${repositoryID}/explorer?path=${encodeURIComponent(symbol.file_path)}&line=${symbol.start_line}`,
         }));
-        setRemote([...files, ...symbols]);
-      } catch {
-        if (!cancelled) setRemote([]);
+        const localIDs = new Set((repoResult?.symbols ?? []).map((symbol) => symbol.id));
+        const orgSymbols: Item[] = (orgResult?.symbols ?? [])
+          .filter((symbol) => !localIDs.has(symbol.id))
+          .slice(0, 8)
+          .map((symbol) => ({
+            id: `org-symbol-${symbol.id}`,
+            label: symbol.name,
+            hint: `${symbol.kind} · ${symbol.repository_name} · ${symbol.file_path}`,
+            icon: Braces,
+            group: "Symbols · organization",
+            href: `/app/repositories/${symbol.repository_id}/explorer?path=${encodeURIComponent(symbol.file_path)}&line=${symbol.start_line}`,
+          }));
+        setRemote([...files, ...localSymbols, ...orgSymbols]);
       } finally {
         if (!cancelled) setSearching(false);
       }
@@ -539,6 +568,7 @@ export function CommandPalette({
       "Repositories",
       "Files",
       "Symbols",
+      "Symbols · organization",
     ];
     return order
       .map((group) => ({ group, entries: visible.filter((item) => item.group === group) }))

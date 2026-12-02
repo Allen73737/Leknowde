@@ -59,12 +59,18 @@ func (s *Server) Router() http.Handler {
 		authGroup.POST("/forgot-password", s.handleForgotPassword)
 		authGroup.POST("/reset-password", s.handleResetPassword)
 		authGroup.GET("/me", s.requireAuth(), s.handleMe)
+		authGroup.GET("/totp", s.requireAuth(), s.handleTOTPStatus)
+		authGroup.POST("/totp/setup", s.requireAuth(), s.handleTOTPSetup)
+		authGroup.POST("/totp/enable", s.requireAuth(), s.handleTOTPEnable)
+		authGroup.POST("/totp/disable", s.requireAuth(), s.handleTOTPDisable)
 
 		users := v1.Group("/users", s.requireAuth())
 		users.PATCH("/me", s.handleUpdateMe)
 		users.DELETE("/me", s.handleDeleteAccount)
 		users.GET("/me/preferences", s.handleGetPreferences)
 		users.PUT("/me/preferences", s.handleSetPreferences)
+		users.GET("/me/sessions", s.handleListSessions)
+		users.POST("/me/sessions/revoke", s.handleRevokeSession)
 
 		ws := v1.Group("/workspaces", s.requireAuth())
 		ws.GET("", s.handleListWorkspaces)
@@ -140,6 +146,9 @@ func (s *Server) Router() http.Handler {
 		v1.GET("/notifications", s.requireAuth(), s.handleListNotifications)
 		v1.POST("/notifications/read", s.requireAuth(), s.handleReadNotifications)
 		v1.GET("/audit-logs", s.requireAuth(), s.handleAuditLogs)
+		v1.GET("/audit-logs/export", s.requireAuth(), s.handleAuditExport)
+		v1.GET("/audit-logs/verify", s.requireAuth(), s.handleAuditVerify)
+		v1.GET("/search/symbols", s.requireAuth(), s.handleSearchSymbols)
 		v1.GET("/dashboard", s.requireAuth(), s.handleDashboard)
 	}
 
@@ -225,10 +234,16 @@ func (s *Server) requireAuth() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
+		if !s.store.SessionActive(c.Request.Context(), claims.SessionID) {
+			fail(c, http.StatusUnauthorized, "session_revoked", "This session was signed out. Sign in again.")
+			c.Abort()
+			return
+		}
 		c.Set("userID", claims.UserID)
 		c.Set("email", claims.Email)
 		c.Set("name", claims.Name)
 		c.Set("orgID", claims.OrgID)
+		c.Set("sessionID", claims.SessionID)
 		c.Next()
 	}
 }
@@ -251,6 +266,7 @@ func (s *Server) audit(c *gin.Context, action, targetType, targetID, metadata st
 
 func userID(c *gin.Context) string { return c.GetString("userID") }
 func orgID(c *gin.Context) string  { return c.GetString("orgID") }
+func sessionID(c *gin.Context) string { return c.GetString("sessionID") }
 
 // ---------------------------------------------------------------------------
 // Rate limiter

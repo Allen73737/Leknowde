@@ -34,35 +34,42 @@ func (s *Server) handleHealthReport(c *gin.Context) {
 		return
 	}
 	stats, _ := s.store.RepoStats(ctx, repo.ID, branch)
-	rows, err := s.store.DB.QueryContext(ctx, `SELECT COUNT(1), COALESCE(SUM(line_count),0) FROM repository_files WHERE repository_id = ? AND branch = ? AND is_binary = 0`, repo.ID, branch)
-	if err != nil {
-		fail(c, http.StatusInternalServerError, "load_failed", "Could not compute metrics.")
-		return
-	}
-	var files, lines int
-	if rows.Next() {
-		_ = rows.Scan(&files, &lines)
-	}
-	rows.Close()
 	cycles, _ := s.store.FindCycles(ctx, repo.ID)
 	unused, _ := s.store.UnusedImportCandidates(ctx, repo.ID)
-	metrics := analysis.Metrics{
-		Files: stats.Files, Lines: stats.Lines, Functions: stats.Functions,
-		CircularGroups: len(cycles), DuplicateBlocks: 0,
+	summary, err := analysis.Summary(ctx, s.store, repo.ID, branch)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load_failed", "Could not compute the health score.")
+		return
 	}
-	for _, f := range findings {
-		if f.Kind == "duplication" {
-			metrics.DuplicateBlocks++
-		}
-		if f.Kind == "missing_tests" {
-			metrics.UntestedFiles++
+
+	// Health trend: one point per snapshot that captured a score. Snapshots
+	// written before scoring existed report -1 and are omitted rather than
+	// plotted as zero.
+	type trendPoint struct {
+		At     string `json:"at"`
+		Score  int    `json:"score"`
+		Grade  string `json:"grade"`
+		Commit string `json:"commit_sha"`
+		Label  string `json:"label"`
+	}
+	trend := []trendPoint{}
+	if snaps, err := s.store.ListArchitectureSnapshots(ctx, repo.ID, branch, 30); err == nil {
+		for i := len(snaps) - 1; i >= 0; i-- {
+			if snaps[i].HealthScore < 0 {
+				continue
+			}
+			trend = append(trend, trendPoint{
+				At: snaps[i].CreatedAt, Score: snaps[i].HealthScore, Grade: snaps[i].HealthGrade,
+				Commit: snaps[i].CommitSHA, Label: snaps[i].Label,
+			})
 		}
 	}
-	summary := analysis.SummariseHealth(findings, metrics)
+
 	ok(c, gin.H{
 		"summary": summary, "findings": findings, "cycles": cycles,
 		"unused_import_candidates": unused,
 		"stats": stats,
+		"trend": trend,
 		"analyzed_at": repo.LastIndexedAt,
 		"parser": repo.ParserMode,
 	})
@@ -584,11 +591,25 @@ func (s *Server) handleChat(c *gin.Context) {
 	})
 
 	if aiErr != nil {
+		// No model is configured. Rather than returning an empty answer, assemble
+		// a deterministic, clearly-labelled summary from the retrieved evidence.
+		answer := deterministicAnswer(req.Question, found)
+		assistant, addErr := s.store.AddMessage(ctx, models.Message{
+			Role: "assistant", Content: answer, Evidence: found.Evidence,
+			Model:       "deterministic-retrieval",
+			Uncertainty: "Assembled from retrieved source without a language model. It describes what matched, not a reasoned conclusion.",
+		}, convID)
+		if addErr != nil {
+			s.log.Error("store deterministic message", "error", addErr)
+		}
+		s.store.TouchConversationTitle(ctx, convID, titleFromRequest(req.Question))
 		ok(c, gin.H{
 			"conversation_id": convID,
+			"message":         assistant,
 			"completed":       false,
-			"answer":          "",
-			"notice":          "Retrieved source evidence, but no AI provider is configured to reason over it. Configure GROQ_API_KEY or GEMINI_API_KEY (or LITELLM_BASE_URL) to enable generated answers.",
+			"mode":            "retrieval",
+			"answer":          answer,
+			"notice":          "No AI provider is configured. This is a deterministic retrieval summary built from indexed source; configure GROQ_API_KEY, GEMINI_API_KEY or LITELLM_BASE_URL to enable reasoned answers.",
 			"detail":          aiErr.Error(),
 			"evidence":        found.Evidence,
 			"symbols":         found.Symbols,
@@ -612,6 +633,7 @@ func (s *Server) handleChat(c *gin.Context) {
 		"message":         assistant,
 		"answer":          resp.Answer,
 		"completed":       true,
+		"mode":            "generated",
 		"evidence":        found.Evidence,
 		"symbols":         found.Symbols,
 		"strategy":        found.Strategy,
@@ -623,6 +645,49 @@ func (s *Server) handleChat(c *gin.Context) {
 		"tokens":          gin.H{"in": resp.TokensIn, "out": resp.TokensOut},
 		"grounded":        resp.Grounded,
 	})
+}
+
+// deterministicAnswer turns retrieval output into a readable summary without a
+// language model. Every sentence is a statement about matched source, never an
+// inference the system cannot support.
+func deterministicAnswer(question string, res retrieval.Result) string {
+	var b strings.Builder
+	b.WriteString("**Deterministic retrieval summary.** No language model is configured, so this is assembled directly from indexed source rather than generated.\n\n")
+	if len(res.Evidence) == 0 {
+		b.WriteString("No indexed chunk matched this question. Try naming a symbol, file or module, or re-index the branch if it changed recently.")
+		return b.String()
+	}
+	files := map[string]bool{}
+	for _, e := range res.Evidence {
+		files[e.FilePath] = true
+	}
+	fmt.Fprintf(&b, "Matched **%d source chunk(s)** across **%d file(s)** using %s retrieval.\n\n", len(res.Evidence), len(files), res.Strategy)
+	b.WriteString("**Strongest matches**\n\n")
+	limit := len(res.Evidence)
+	if limit > 6 {
+		limit = 6
+	}
+	for i := 0; i < limit; i++ {
+		e := res.Evidence[i]
+		symbol := ""
+		if e.Symbol != "" {
+			symbol = " · `" + e.Symbol + "`"
+		}
+		fmt.Fprintf(&b, "%d. `%s` lines %d–%d%s — %s\n", i+1, e.FilePath, e.StartLine, e.EndLine, symbol, e.Reason)
+	}
+	if len(res.Symbols) > 0 {
+		b.WriteString("\n**Symbols in scope**\n\n")
+		symLimit := len(res.Symbols)
+		if symLimit > 8 {
+			symLimit = 8
+		}
+		for i := 0; i < symLimit; i++ {
+			sy := res.Symbols[i]
+			fmt.Fprintf(&b, "- `%s` (%s) in `%s` line %d\n", sy.Name, sy.Kind, sy.FilePath, sy.StartLine)
+		}
+	}
+	b.WriteString("\nOpen the evidence panel to read the exact lines. A reasoned answer requires a configured model.")
+	return b.String()
 }
 
 // ---------------------------------------------------------------------------
