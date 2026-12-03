@@ -15,6 +15,7 @@ import {
   MessageSquare,
   Network,
   Radar,
+  ScanSearch,
   Settings,
   ShieldCheck,
   Terminal,
@@ -40,10 +41,10 @@ const overview: RepoNavItem = {
   description: "Repository summary and recent activity",
 };
 const explorer: RepoNavItem = {
-  label: "Explorer",
+  label: "Code viewer",
   segment: "explorer",
   icon: FileCode2,
-  description: "Browse indexed files with symbols",
+  description: "Read indexed source with symbols and imports",
 };
 const architecture: RepoNavItem = {
   label: "Architecture",
@@ -74,6 +75,12 @@ const dependencies: RepoNavItem = {
   segment: "dependencies",
   icon: Workflow,
   description: "Imports, coupling and cycles",
+};
+const explain: RepoNavItem = {
+  label: "Code explainer",
+  segment: "explain",
+  icon: ScanSearch,
+  description: "Structured explanation of a file or symbol",
 };
 const assistant: RepoNavItem = {
   label: "Assistant",
@@ -141,7 +148,7 @@ export const repoNavPrimary: RepoNavItem[] = [overview, explorer, architecture, 
 
 /** Everything else, grouped so the tab strip stays readable. */
 export const repoNavGroups: RepoNavGroup[] = [
-  { label: "Understand", items: [symbols, dependencies, assistant, onboarding, twin] },
+  { label: "Understand", items: [explain, symbols, dependencies, assistant, onboarding, twin] },
   { label: "Change intelligence", items: [contracts, snapshots, ownership, testSelect, pullRequests] },
   { label: "Document", items: [documentation, readme] },
 ];

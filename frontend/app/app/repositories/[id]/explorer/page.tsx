@@ -4,7 +4,7 @@ import { getRepositoryBundle } from "@/lib/app-data";
 import { safeGet } from "@/lib/server-api";
 import type { TreeResponse } from "@/lib/types";
 
-export const metadata = { title: "Explorer" };
+export const metadata = { title: "Code viewer" };
 
 export default async function ExplorerPage({
   params,

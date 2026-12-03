@@ -148,8 +148,22 @@ func (s *Store) TestsForPaths(ctx context.Context, repoID string, paths []string
 	return out, rows.Err()
 }
 
+// FileEdge is one resolved relationship touching a file. The JSON field names
+// match the dependency payload the file viewer already consumes.
+type FileEdge struct {
+	From             string  `json:"from"`
+	To               string  `json:"to"`
+	Relation         string  `json:"relation"`
+	Line             int     `json:"line"`
+	Confidence       float64 `json:"confidence"`
+	Direction        string  `json:"direction"`
+	Counterpart      string  `json:"counterpart"`
+	CounterpartLabel string  `json:"counterpart_label"`
+	IsFile           bool    `json:"is_file"`
+}
+
 // FileEdges returns the relationship set for one file.
-func (s *Store) FileEdges(ctx context.Context, repoID, path string) ([]map[string]any, error) {
+func (s *Store) FileEdges(ctx context.Context, repoID, path string) ([]FileEdge, error) {
 	fileKey := "file:" + path
 	rows, err := s.DB.QueryContext(ctx, `SELECT e.from_key, e.to_key, e.relation, e.line, e.confidence,
 		(SELECT label FROM graph_nodes n WHERE n.repository_id = e.repository_id AND n.key = e.to_key),
@@ -160,7 +174,7 @@ func (s *Store) FileEdges(ctx context.Context, repoID, path string) ([]map[strin
 		return nil, err
 	}
 	defer rows.Close()
-	out := []map[string]any{}
+	out := []FileEdge{}
 	for rows.Next() {
 		var from, to, rel string
 		var line int
@@ -169,27 +183,71 @@ func (s *Store) FileEdges(ctx context.Context, repoID, path string) ([]map[strin
 		if err := rows.Scan(&from, &to, &rel, &line, &confidence, &toLabel, &fromLabel); err != nil {
 			return nil, err
 		}
-		direction := "outgoing"
-		counterpart := to
-		counterpartLabel := ""
+		edge := FileEdge{From: from, To: to, Relation: rel, Line: line, Confidence: confidence,
+			Direction: "outgoing", Counterpart: to}
 		if toLabel != nil {
-			counterpartLabel = *toLabel
+			edge.CounterpartLabel = *toLabel
 		}
 		if to == fileKey {
-			direction = "incoming"
-			counterpart = from
-			counterpartLabel = ""
+			edge.Direction = "incoming"
+			edge.Counterpart = from
+			edge.CounterpartLabel = ""
 			if fromLabel != nil {
-				counterpartLabel = *fromLabel
+				edge.CounterpartLabel = *fromLabel
 			}
 		}
-		out = append(out, map[string]any{
-			"from": from, "to": to, "relation": rel, "line": line, "confidence": confidence,
-			"direction": direction, "counterpart": counterpart, "counterpart_label": counterpartLabel,
-			"is_file": strings.HasPrefix(counterpart, "file:"),
-		})
+		edge.IsFile = strings.HasPrefix(edge.Counterpart, "file:")
+		out = append(out, edge)
 	}
 	return out, rows.Err()
+}
+
+// SymbolCallEdge is a resolved CALLS relationship. It is used by the code
+// explainer to separate calls this file makes from calls into this file.
+type SymbolCallEdge struct {
+	FromKey      string  `json:"from_key"`
+	ToKey        string  `json:"to_key"`
+	Line         int     `json:"line"`
+	Confidence   float64 `json:"confidence"`
+	FromLabel    string  `json:"from_label"`
+	ToLabel      string  `json:"to_label"`
+	FromFilePath string  `json:"from_file_path"`
+	ToFilePath   string  `json:"to_file_path"`
+}
+
+// CallEdgesForFile returns CALLS edges that start or end at a symbol defined in
+// the file. The path is matched with an escaped prefix so paths containing LIKE
+// wildcards cannot widen the query.
+func (s *Store) CallEdgesForFile(ctx context.Context, repoID, filePath string) ([]SymbolCallEdge, error) {
+	prefix := escapeLike("symbol:"+filePath+"#") + "%"
+	rows, err := s.DB.QueryContext(ctx, `SELECT e.from_key, e.to_key, e.line, e.confidence,
+		COALESCE((SELECT label FROM graph_nodes n WHERE n.repository_id = e.repository_id AND n.key = e.from_key), ''),
+		COALESCE((SELECT label FROM graph_nodes n WHERE n.repository_id = e.repository_id AND n.key = e.to_key), ''),
+		COALESCE((SELECT file_path FROM graph_nodes n WHERE n.repository_id = e.repository_id AND n.key = e.from_key), ''),
+		COALESCE((SELECT file_path FROM graph_nodes n WHERE n.repository_id = e.repository_id AND n.key = e.to_key), '')
+		FROM graph_edges e
+		WHERE e.repository_id = ? AND e.relation = 'CALLS'
+		  AND (e.from_key LIKE ? ESCAPE '\' OR e.to_key LIKE ? ESCAPE '\')
+		ORDER BY e.line ASC LIMIT 500`,
+		repoID, prefix, prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SymbolCallEdge{}
+	for rows.Next() {
+		var edge SymbolCallEdge
+		if err := rows.Scan(&edge.FromKey, &edge.ToKey, &edge.Line, &edge.Confidence,
+			&edge.FromLabel, &edge.ToLabel, &edge.FromFilePath, &edge.ToFilePath); err != nil {
+			return nil, err
+		}
+		out = append(out, edge)
+	}
+	return out, rows.Err()
+}
+
+func escapeLike(value string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)
 }
 
 type DependencyCount struct {

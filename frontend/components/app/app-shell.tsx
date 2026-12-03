@@ -39,6 +39,8 @@ const crumbLabels: Record<string, string> = {
   integrations: "Integrations",
   settings: "Settings",
   audit: "Audit log",
+  explorer: "Code viewer",
+  explain: "Code explainer",
 };
 
 function Breadcrumbs({ pathname }: { pathname: string }) {

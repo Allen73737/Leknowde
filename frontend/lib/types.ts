@@ -268,6 +268,101 @@ export interface DependencyRef {
   confidence: number;
 }
 
+export interface CodeExplainSymbol {
+  id?: string;
+  kind: string;
+  name: string;
+  qualified_name: string;
+  signature: string;
+  start_line: number;
+  end_line: number;
+  exported: boolean;
+  doc_comment: string;
+}
+
+export interface CodeExplainEdge {
+  path: string;
+  relation: string;
+  line: number;
+  direction: "incoming" | "outgoing" | string;
+  confidence?: number;
+}
+
+export interface CodeExplainCall {
+  direction: "incoming" | "outgoing" | "internal" | string;
+  from_label: string;
+  to_label: string;
+  from_file_path: string;
+  to_file_path: string;
+  line: number;
+  confidence: number;
+}
+
+export interface CodeExplainFinding {
+  id: string;
+  kind: string;
+  severity: Severity;
+  title: string;
+  description: string;
+  start_line: number;
+  end_line: number;
+  evidence: string;
+}
+
+export interface CodeExplainRisk {
+  label: string;
+  severity: string;
+  detail: string;
+}
+
+export interface CodeExplanation {
+  mode: "deterministic";
+  notice: string;
+  file: {
+    path: string;
+    language: string;
+    line_count: number;
+    size: number;
+    is_binary: boolean;
+    content_sha: string;
+  };
+  symbol?: CodeExplainSymbol | null;
+  summary: string[];
+  structure: CodeExplainSymbol[];
+  imports: CodeExplainEdge[];
+  dependents: CodeExplainEdge[];
+  references: CodeExplainCall[];
+  findings: CodeExplainFinding[];
+  metrics: {
+    lines: number;
+    symbols: number;
+    exported_symbols: number;
+    imports: number;
+    dependents: number;
+    calls_out: number;
+    calls_in: number;
+    findings: number;
+    language: string;
+  };
+  risks: CodeExplainRisk[];
+  evidence: { path: string; start_line: number; end_line: number; reason: string }[];
+  limits: string[];
+}
+
+export interface CodeNarrativeResponse {
+  mode: "generated" | "deterministic";
+  answer: string;
+  notice?: string;
+  model?: string;
+  provider?: string;
+  confidence?: string;
+  uncertainty?: string;
+  grounded?: boolean;
+  detail?: string;
+  limits?: string[];
+  evidence?: { path: string; start_line: number; end_line: number; reason: string }[];
+}
+
 export interface SearchResponse {
   query: string;
   files: FileMatch[];

@@ -40,24 +40,40 @@ export function MonacoCode({
   path,
   height = "560px",
   focusLine,
+  focusEndLine,
+  wordWrap = false,
 }: {
   value: string;
   language: string;
   path: string;
   height?: string;
   focusLine?: number;
+  focusEndLine?: number;
+  wordWrap?: boolean;
 }) {
   const [theme, setTheme] = useState<"leknowde-dark" | "leknowde-light">("leknowde-dark");
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
-  const focusRef = useRef(focusLine);
+  const focusRef = useRef<{ line?: number; end?: number }>({ line: focusLine, end: focusEndLine });
+
+  const applyFocus = (editor: Parameters<OnMount>[0]) => {
+    const { line, end } = focusRef.current;
+    if (!line) return;
+    const endLine = end && end >= line ? end : line;
+    editor.revealLineInCenter(line);
+    editor.setSelection({
+      startLineNumber: line,
+      startColumn: 1,
+      endLineNumber: endLine,
+      endColumn: 1,
+    });
+  };
 
   useEffect(() => {
-    focusRef.current = focusLine;
-    if (focusLine && editorRef.current) {
-      editorRef.current.revealLineInCenter(focusLine);
-      editorRef.current.setPosition({ lineNumber: focusLine, column: 1 });
-    }
-  }, [focusLine]);
+    focusRef.current = { line: focusLine, end: focusEndLine };
+    if (editorRef.current) applyFocus(editorRef.current);
+    // applyFocus only reads refs and the stable editor handle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusLine, focusEndLine]);
 
   useEffect(() => {
     function sync() {
@@ -97,6 +113,12 @@ export function MonacoCode({
         "editorCursor.foreground": "#A0B8A8",
         "editorIndentGuide.background1": "#26312C",
         "editorIndentGuide.activeBackground1": "#35413B",
+        "editorBracketHighlight.foreground1": "#A5B0A6",
+        "editorBracketHighlight.foreground2": "#A5B0A6",
+        "editorBracketHighlight.foreground3": "#A5B0A6",
+        "editorBracketHighlight.foreground4": "#A5B0A6",
+        "editorBracketHighlight.foreground5": "#A5B0A6",
+        "editorBracketHighlight.foreground6": "#A5B0A6",
         "editorWidget.background": "#202A27",
         "editorWidget.border": "#35413B",
         "scrollbarSlider.background": "#35413B80",
@@ -124,16 +146,19 @@ export function MonacoCode({
         "editor.lineHighlightBackground": "#EAEDE7",
         "editorCursor.foreground": "#415740",
         "editorIndentGuide.background1": "#DDE5DC",
+        "editorBracketHighlight.foreground1": "#3E5B47",
+        "editorBracketHighlight.foreground2": "#3E5B47",
+        "editorBracketHighlight.foreground3": "#3E5B47",
+        "editorBracketHighlight.foreground4": "#3E5B47",
+        "editorBracketHighlight.foreground5": "#3E5B47",
+        "editorBracketHighlight.foreground6": "#3E5B47",
       },
     });
   };
 
   const onMount: OnMount = (editor) => {
     editorRef.current = editor;
-    if (focusRef.current) {
-      editor.revealLineInCenter(focusRef.current);
-      editor.setPosition({ lineNumber: focusRef.current, column: 1 });
-    }
+    applyFocus(editor);
   };
 
   return (
@@ -161,12 +186,16 @@ export function MonacoCode({
         smoothScrolling: true,
         renderLineHighlight: "line",
         padding: { top: 10, bottom: 10 },
-        wordWrap: "off",
+        wordWrap: wordWrap ? "on" : "off",
         automaticLayout: true,
         contextmenu: false,
         folding: true,
         glyphMargin: false,
         lineNumbersMinChars: 3,
+        // Colourised bracket pairs introduce extra hues and a low-contrast
+        // green token in the light theme; the palette stays single-accent.
+        bracketPairColorization: { enabled: false },
+        guides: { bracketPairs: false },
       }}
     />
   );

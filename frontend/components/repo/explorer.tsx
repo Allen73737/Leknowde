@@ -11,11 +11,14 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Copy,
+  Download,
   FileCode2,
   Folder,
   FolderOpen,
   MessageSquare,
+  ScanSearch,
   Search,
+  WrapText,
 } from "lucide-react";
 
 import { LogoLoader } from "@/components/brand/logo-loader";
@@ -57,6 +60,8 @@ export function Explorer({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [focusLine, setFocusLine] = useState<number | undefined>();
+  const [focusEndLine, setFocusEndLine] = useState<number | undefined>();
+  const [wrap, setWrap] = useState(false);
   const [pane, setPane] = useState<Pane>("symbols");
   const [copied, setCopied] = useState("");
   const toast = useToast();
@@ -89,6 +94,7 @@ export function Explorer({
     setError("");
     setFile(null);
     setFocusLine(line);
+    setFocusEndLine(undefined);
     try {
       const result = await apiClient<FileResponse>(
         `/repositories/${repositoryID}/file?path=${encodeURIComponent(path)}`,
@@ -130,6 +136,17 @@ export function Explorer({
     } catch {
       toast.push({ tone: "danger", title: "Clipboard unavailable", description: "Select the text and copy it manually." });
     }
+  }
+
+  function downloadFile() {
+    if (!file?.file.content) return;
+    const blob = new Blob([file.file.content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = selectedPath.split("/").pop() || "source.txt";
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   function renderNode(node: TreeNode, depth: number): React.ReactNode {
@@ -260,6 +277,38 @@ export function Explorer({
             <div className="flex flex-wrap items-center justify-end gap-1.5">
               {selectedPath ? (
                 <>
+                  <Link
+                    href={`/app/repositories/${repositoryID}/explain?path=${encodeURIComponent(selectedPath)}`}
+                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-accent/40 bg-accent/10 px-2 text-[0.75rem] font-semibold text-accent transition-colors duration-150 hover:bg-accent/15"
+                  >
+                    <ScanSearch className="h-3 w-3" aria-hidden="true" />
+                    Explain
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setWrap((value) => !value)}
+                    aria-pressed={wrap}
+                    title={wrap ? "Disable word wrap" : "Enable word wrap"}
+                    className={cn(
+                      "tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2 text-[0.75rem] font-medium transition-colors duration-150",
+                      wrap
+                        ? "border-accent/40 bg-accent/10 text-accent"
+                        : "border-line bg-canvas text-muted hover:border-line-strong hover:text-ink",
+                    )}
+                  >
+                    <WrapText className="h-3 w-3" aria-hidden="true" />
+                    Wrap
+                  </button>
+                  <button
+                    type="button"
+                    onClick={downloadFile}
+                    disabled={!file?.file.content}
+                    title="Download this file"
+                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors duration-150 hover:border-line-strong hover:text-ink disabled:opacity-40"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    Save
+                  </button>
                   <button
                     type="button"
                     onClick={() => void copyValue(selectedPath, "Path")}
@@ -321,6 +370,8 @@ export function Explorer({
               path={`${repositoryID}/${file.file.path}`}
               height="clamp(360px, 62vh, 680px)"
               focusLine={focusLine}
+              focusEndLine={focusEndLine}
+              wordWrap={wrap}
             />
           ) : (
             <div
@@ -372,6 +423,7 @@ export function Explorer({
                         type="button"
                         onClick={() => {
                           setFocusLine(symbol.start_line);
+                          setFocusEndLine(symbol.end_line);
                         }}
                         className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-raised/50"
                       >

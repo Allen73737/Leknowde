@@ -102,6 +102,8 @@ func (s *Server) Router() http.Handler {
 		repos.GET("/:id/jobs", s.handleListJobs)
 		repos.GET("/:id/tree", s.handleTree)
 		repos.GET("/:id/file", s.handleFile)
+		repos.GET("/:id/explain", s.handleExplain)
+		repos.POST("/:id/explain/narrative", s.handleExplainNarrative)
 		repos.GET("/:id/symbols", s.handleSymbols)
 		repos.GET("/:id/search", s.handleSearch)
 		repos.GET("/:id/overview", s.handleOverview)
