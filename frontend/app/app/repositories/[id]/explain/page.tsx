@@ -45,6 +45,7 @@ export default async function ExplainPage({
       />
       <CodeExplainer
         repositoryID={id}
+        repositoryName={bundle.data.repository.full_name}
         files={tree.data.files}
         initialPath={path}
         initialSymbol={symbol}

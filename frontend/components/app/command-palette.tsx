@@ -18,6 +18,7 @@ import {
   Moon,
   RefreshCw,
   Rows3,
+  ScanSearch,
   Search,
   Settings2,
   Terminal,
@@ -259,7 +260,7 @@ export function CommandPalette({
           hint: `${symbol.kind} · ${symbol.file_path}`,
           icon: Braces,
           group: "Symbols",
-          href: `/app/repositories/${repositoryID}/explorer?path=${encodeURIComponent(symbol.file_path)}&line=${symbol.start_line}`,
+          href: `/app/repositories/${repositoryID}/explain?path=${encodeURIComponent(symbol.file_path)}&symbol=${encodeURIComponent(symbol.name)}`,
         }));
         const localIDs = new Set((repoResult?.symbols ?? []).map((symbol) => symbol.id));
         const orgSymbols: Item[] = (orgResult?.symbols ?? [])
@@ -271,7 +272,7 @@ export function CommandPalette({
             hint: `${symbol.kind} · ${symbol.repository_name} · ${symbol.file_path}`,
             icon: Braces,
             group: "Symbols · organization",
-            href: `/app/repositories/${symbol.repository_id}/explorer?path=${encodeURIComponent(symbol.file_path)}&line=${symbol.start_line}`,
+            href: `/app/repositories/${symbol.repository_id}/explain?path=${encodeURIComponent(symbol.file_path)}&symbol=${encodeURIComponent(symbol.name)}`,
           }));
         setRemote([...files, ...localSymbols, ...orgSymbols]);
       } finally {
@@ -424,6 +425,14 @@ export function CommandPalette({
           });
           router.refresh();
         },
+      });
+      items.splice(4, 0, {
+        id: "cmd-explain",
+        label: "Explain a file or symbol",
+        hint: "deterministic structure, dependencies and review leads",
+        icon: ScanSearch,
+        group: "Commands",
+        href: `/app/repositories/${repositoryID}/explain`,
       });
     }
 

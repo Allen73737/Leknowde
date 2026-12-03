@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, ChevronsUpDown, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, ChevronsUpDown, ScanSearch, Search } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Input, Select } from "@/components/ui/field";
@@ -189,6 +189,12 @@ export function SymbolTable({
                 >
                   Flags
                 </th>
+                <th
+                  scope="col"
+                  className="sticky top-0 z-10 whitespace-nowrap border-b border-line bg-shell px-3 py-2 text-right font-medium"
+                >
+                  <span className="sr-only">Explain</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -227,6 +233,16 @@ export function SymbolTable({
                     ) : (
                       <span className="text-[0.75rem] text-faint">internal</span>
                     )}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right align-top">
+                    <Link
+                      href={`/app/repositories/${repositoryID}/explain?path=${encodeURIComponent(symbol.file_path)}&symbol=${encodeURIComponent(symbol.qualified_name || symbol.name)}`}
+                      title={`Explain ${symbol.name}`}
+                      className="tap-target inline-flex h-6 items-center gap-1 rounded-[4px] border border-line bg-canvas px-1.5 font-mono text-[0.75rem] text-faint transition-colors hover:border-line-strong hover:text-accent"
+                    >
+                      <ScanSearch className="h-3 w-3" aria-hidden="true" />
+                      explain
+                    </Link>
                   </td>
                 </tr>
               ))}

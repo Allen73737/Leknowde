@@ -9,11 +9,14 @@ import {
   ArrowUpRight,
   Check,
   ChevronRight,
+  ClipboardList,
   Copy,
   FileCode2,
+  FileDown,
   Info,
   ListTree,
   Loader2,
+  MessageSquare,
   ScanSearch,
   Search,
   Sparkles,
@@ -27,6 +30,7 @@ import { Card, CardHeader, EmptyState, MetricBand } from "@/components/ui/card";
 import { Input } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { apiClient } from "@/lib/client-api";
+import { buildExplanationPdf } from "@/lib/explain-pdf";
 import { cn, formatBytes, formatNumber, plural } from "@/lib/format";
 import type {
   CodeExplainCall,
@@ -55,13 +59,124 @@ const severityTone: Record<string, "danger" | "warning" | "neutral" | "accent"> 
   info: "neutral",
 };
 
+/**
+ * Renders the explanation as Markdown for pasting into a review, ticket or
+ * doc. Everything comes from the same response the screen renders, so the
+ * export cannot claim more than the deterministic model does.
+ */
+function toMarkdown(
+  exp: CodeExplanation,
+  references: CodeExplainCall[],
+  narrative?: CodeNarrativeResponse | null,
+): string {
+  const lines: string[] = [];
+  const symbol = exp.symbol;
+  lines.push(`# ${exp.file.path}${symbol ? ` · ${symbol.name}` : ""}`);
+  lines.push("");
+  lines.push(
+    `> ${exp.notice}`,
+  );
+  lines.push("");
+  lines.push(
+    `**${exp.file.language || "plain text"}** · ${exp.file.line_count} lines · ${formatBytes(exp.file.size)} · sha \`${(exp.file.content_sha || "unknown").slice(0, 10)}\``,
+  );
+  lines.push("");
+  lines.push("## Metrics");
+  lines.push("");
+  lines.push("| Metric | Value |");
+  lines.push("| --- | --- |");
+  lines.push(`| Symbols | ${exp.metrics.symbols} (${exp.metrics.exported_symbols} exported) |`);
+  lines.push(`| Imports | ${exp.metrics.imports} |`);
+  lines.push(`| Dependents | ${exp.metrics.dependents} |`);
+  lines.push(`| Calls | ${exp.metrics.calls_in} in · ${exp.metrics.calls_out} out |`);
+  lines.push(`| Findings | ${exp.metrics.findings} |`);
+  lines.push("");
+  lines.push("## Summary");
+  lines.push("");
+  for (const sentence of exp.summary) lines.push(`- ${sentence}`);
+  if (exp.summary.length === 0) lines.push("- No summary statements were derived.");
+  lines.push("");
+  if (exp.structure.length > 0) {
+    lines.push("## Structure");
+    lines.push("");
+    lines.push("| Kind | Symbol | Lines | Exported |");
+    lines.push("| --- | --- | --- | --- |");
+    for (const item of exp.structure) {
+      lines.push(
+        `| ${item.kind} | \`${item.qualified_name || item.name}\` | ${item.start_line}–${item.end_line} | ${item.exported ? "yes" : "no"} |`,
+      );
+    }
+    lines.push("");
+  }
+  const edgeSection = (title: string, edges: CodeExplainEdge[]) => {
+    if (edges.length === 0) return;
+    lines.push(`## ${title}`);
+    lines.push("");
+    for (const edge of edges) lines.push(`- \`${edge.path}\` (${edge.relation}, line ${edge.line})`);
+    lines.push("");
+  };
+  edgeSection("Imports", exp.imports);
+  edgeSection("Imported by", exp.dependents);
+  if (references.length > 0) {
+    lines.push(`## References${symbol ? ` for ${symbol.name}` : ""}`);
+    lines.push("");
+    for (const call of references.slice(0, 40)) {
+      lines.push(`- ${call.from_label} → ${call.to_label} · \`${call.from_file_path}\` line ${call.line}`);
+    }
+    if (references.length > 40) lines.push(`- …${references.length - 40} more edges`);
+    lines.push("");
+  }
+  if (exp.risks.length > 0) {
+    lines.push("## Review leads");
+    lines.push("");
+    for (const risk of exp.risks) lines.push(`- **${risk.severity}** ${risk.label} — ${risk.detail}`);
+    lines.push("");
+  }
+  if (exp.findings.length > 0) {
+    lines.push("## Static findings");
+    lines.push("");
+    for (const finding of exp.findings) {
+      lines.push(`- **${finding.severity}** ${finding.title} (lines ${finding.start_line}–${finding.end_line})`);
+    }
+    lines.push("");
+  }
+  if (exp.evidence.length > 0) {
+    lines.push("## Evidence");
+    lines.push("");
+    for (const item of exp.evidence) {
+      lines.push(`- \`${item.path}\` lines ${item.start_line}–${item.end_line} — ${item.reason}`);
+    }
+    lines.push("");
+  }
+  if (exp.limits.length > 0) {
+    lines.push("## Limits");
+    lines.push("");
+    for (const limit of exp.limits) lines.push(`- ${limit}`);
+    lines.push("");
+  }
+  if (narrative?.answer) {
+    lines.push(`## Narrative (${narrative.mode})`);
+    lines.push("");
+    if (narrative.notice) {
+      lines.push(`> ${narrative.notice}`);
+      lines.push("");
+    }
+    lines.push(narrative.answer.trim());
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+
 export function CodeExplainer({
   repositoryID,
+  repositoryName,
   files,
   initialPath,
   initialSymbol,
 }: {
   repositoryID: string;
+  repositoryName?: string;
   files: CodeFile[];
   initialPath?: string;
   initialSymbol?: string;
@@ -75,9 +190,11 @@ export function CodeExplainer({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [narrative, setNarrative] = useState<CodeNarrativeResponse | null>(null);
   const [narrativeLoading, setNarrativeLoading] = useState(false);
   const [focus, setFocus] = useState<{ start: number; end: number } | null>(null);
+  const [refScope, setRefScope] = useState<"symbol" | "file">("symbol");
   const toast = useToast();
   const contentPath = useRef("");
   const excerptRef = useRef<HTMLDivElement | null>(null);
@@ -155,6 +272,7 @@ export function CodeExplainer({
   async function choosePath(target: string, symbol = "") {
     setPath(target);
     setSymbolKey(symbol);
+    setRefScope("symbol");
     syncURL(target, symbol);
     if (target !== contentPath.current) setContent("");
     await explain(target, symbol);
@@ -163,6 +281,7 @@ export function CodeExplainer({
   async function chooseSymbol(symbol: CodeExplainSymbol) {
     const key = symbol.qualified_name || symbol.name;
     setSymbolKey(key);
+    setRefScope("symbol");
     setFocus({ start: symbol.start_line, end: symbol.end_line });
     syncURL(path, key);
     setNarrative(null);
@@ -198,6 +317,61 @@ export function CodeExplainer({
     }
   }
 
+  function exportName(extension: string) {
+    const slug = (value: string) =>
+      value
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 64);
+    const base = slug(path.split("/").pop() || "file");
+    const suffix = symbolKey ? `-${slug(symbolKey.split(".").pop() || symbolKey)}` : "";
+    return `leknowde-${base}${suffix}.${extension}`;
+  }
+
+  function save(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  function downloadMarkdown() {
+    if (!explanation) return;
+    const filename = exportName("md");
+    save(new Blob([toMarkdown(explanation, references, narrative)], { type: "text/markdown;charset=utf-8" }), filename);
+    toast.push({ tone: "success", title: "Markdown saved", description: filename });
+  }
+
+  async function downloadPdf() {
+    if (!explanation || pdfBusy) return;
+    setPdfBusy(true);
+    const filename = exportName("pdf");
+    try {
+      const bytes = await buildExplanationPdf({ explanation, references, narrative, repositoryName });
+      const payload = new Uint8Array(bytes.byteLength);
+      payload.set(bytes);
+      save(new Blob([payload], { type: "application/pdf" }), filename);
+      toast.push({
+        tone: "success",
+        title: "PDF saved",
+        description: `${filename} — generated from the same deterministic payload, no language model.`,
+      });
+    } catch (cause) {
+      toast.push({
+        tone: "danger",
+        title: "PDF export failed",
+        description: cause instanceof Error ? cause.message : "The document could not be rendered.",
+      });
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
   async function generateNarrative() {
     if (!explanation) return;
     setNarrativeLoading(true);
@@ -222,6 +396,21 @@ export function CodeExplainer({
   }
 
   const metrics = explanation?.metrics;
+
+  /*
+   * The API returns every call edge touching the file. When one symbol is
+   * selected, narrow to the edges that name it so "who calls this" answers the
+   * question the reader actually asked. The toggle restores the file view.
+   */
+  const references = useMemo(() => {
+    if (!explanation) return [];
+    const selected = explanation.symbol;
+    if (!selected || refScope === "file") return explanation.references;
+    const names = new Set([selected.name, selected.qualified_name].filter(Boolean));
+    return explanation.references.filter(
+      (call) => names.has(call.from_label) || names.has(call.to_label),
+    );
+  }, [explanation, refScope]);
 
   return (
     <div className="grid gap-2 lg:grid-cols-[272px_minmax(0,1fr)]">
@@ -314,6 +503,15 @@ export function CodeExplainer({
                     <FileCode2 className="h-3 w-3" aria-hidden="true" />
                     Open in viewer
                   </Link>
+                  <Link
+                    href={`/app/repositories/${repositoryID}/assistant?q=${encodeURIComponent(
+                      `Explain ${path}${symbolKey ? ` and the symbol ${symbolKey}` : ""}: its purpose, control flow, dependencies and what deserves review.`,
+                    )}`}
+                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
+                  >
+                    <MessageSquare className="h-3 w-3" aria-hidden="true" />
+                    Ask assistant
+                  </Link>
                   <button
                     type="button"
                     onClick={() => void copyValue(explanation.summary.join("\n"), "Summary")}
@@ -325,6 +523,29 @@ export function CodeExplainer({
                       <Copy className="h-3 w-3 text-faint" aria-hidden="true" />
                     )}
                     Summary
+                  </button>
+                  <button
+                    type="button"
+                    onClick={downloadMarkdown}
+                    title="Download the explanation as a Markdown file"
+                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
+                  >
+                    <ClipboardList className="h-3 w-3 text-faint" aria-hidden="true" />
+                    Markdown
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void downloadPdf()}
+                    disabled={pdfBusy}
+                    title="Download the explanation as a PDF"
+                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink disabled:opacity-60"
+                  >
+                    {pdfBusy ? (
+                      <Loader2 className="h-3 w-3 animate-spin text-accent" aria-hidden="true" />
+                    ) : (
+                      <FileDown className="h-3 w-3 text-faint" aria-hidden="true" />
+                    )}
+                    PDF
                   </button>
                 </div>
               </div>
@@ -449,24 +670,63 @@ export function CodeExplainer({
                 <Card>
                   <CardHeader
                     title="References"
-                    description="Resolved calls in and out of this file's symbols."
+                    description={
+                      explanation.symbol && refScope === "symbol"
+                        ? `Resolved calls naming ${explanation.symbol.name}.`
+                        : "Resolved calls in and out of this file's symbols."
+                    }
                     icon={<ArrowUpRight className="h-4 w-4" aria-hidden="true" />}
-                    action={<Badge>{explanation.references.length}</Badge>}
+                    action={
+                      explanation.symbol ? (
+                        <div className="flex items-center gap-0.5 rounded-[6px] border border-line bg-canvas p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setRefScope("symbol")}
+                            aria-pressed={refScope === "symbol"}
+                            className={cn(
+                              "tap-target rounded-[4px] px-1.5 py-0.5 font-mono text-[0.75rem] transition-colors",
+                              refScope === "symbol"
+                                ? "bg-raised text-accent"
+                                : "text-faint hover:text-muted",
+                            )}
+                          >
+                            symbol
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRefScope("file")}
+                            aria-pressed={refScope === "file"}
+                            className={cn(
+                              "tap-target rounded-[4px] px-1.5 py-0.5 font-mono text-[0.75rem] transition-colors",
+                              refScope === "file"
+                                ? "bg-raised text-accent"
+                                : "text-faint hover:text-muted",
+                            )}
+                          >
+                            file
+                          </button>
+                        </div>
+                      ) : (
+                        <Badge>{explanation.references.length}</Badge>
+                      )
+                    }
                   />
-                  {explanation.references.length === 0 ? (
+                  {references.length === 0 ? (
                     <p className="px-4 py-6 text-[0.875rem] text-faint">
-                      No resolved call edges touch this file. Dynamic dispatch and external callers are not represented.
+                      {explanation.symbol && refScope === "symbol"
+                        ? `No resolved call edge names ${explanation.symbol.name}. Switch to the file scope to see every edge touching this file.`
+                        : "No resolved call edges touch this file. Dynamic dispatch and external callers are not represented."}
                     </p>
                   ) : (
                     <ul className="max-h-[280px] divide-y divide-line overflow-y-auto">
-                      {explanation.references.slice(0, 24).map((call, index) => (
+                      {references.slice(0, 24).map((call, index) => (
                         <ReferenceRow key={`${call.from_label}-${call.to_label}-${index}`} call={call} />
                       ))}
                     </ul>
                   )}
-                  {explanation.references.length > 24 ? (
+                  {references.length > 24 ? (
                     <p className="border-t border-line px-4 py-2 font-mono text-[0.75rem] text-faint">
-                      {explanation.references.length - 24} more edges not shown
+                      {references.length - 24} more edges not shown
                     </p>
                   ) : null}
                 </Card>
