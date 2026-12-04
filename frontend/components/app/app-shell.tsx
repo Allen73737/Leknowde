@@ -536,6 +536,12 @@ export function AppShell({
   return (
     <ToastProvider>
     <div className="relative min-h-screen">
+      <a
+        href="#main"
+        className="sr-only rounded-[6px] border border-line-strong bg-surface px-3 py-2 text-[0.8125rem] font-medium text-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:outline-none focus:ring-2 focus:ring-accent/40"
+      >
+        Skip to content
+      </a>
       <div className="ambient" aria-hidden="true" />
       <Suspense fallback={null}>
         <RouteProgress />

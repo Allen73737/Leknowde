@@ -8,7 +8,9 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   ClipboardList,
   Copy,
   FileCode2,
@@ -298,8 +300,21 @@ export function CodeExplainer({
     }
   }
 
-  function focusRange(start: number, end: number) {
-    setFocus({ start, end });
+  const symbolIndex =
+    explanation?.structure.findIndex(
+      (item) => item.qualified_name === symbolKey || item.name === symbolKey || item.id === symbolKey,
+    ) ?? -1;
+
+  /** Walks the file's symbol list in reading order, wrapping at both ends. */
+  function stepSymbol(delta: number) {
+    if (!explanation || explanation.structure.length === 0) return;
+    const total = explanation.structure.length;
+    const next = symbolIndex < 0 ? 0 : (symbolIndex + delta + total) % total;
+    const target = explanation.structure[next];
+    if (target) void chooseSymbol(target);
+  }
+
+  function focusRange(start: number, end: number) {    setFocus({ start, end });
     const node = excerptRef.current;
     if (!node) return;
     const reduce =
@@ -496,6 +511,31 @@ export function CodeExplainer({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {explanation.structure.length > 1 ? (
+                    <div className="flex items-center gap-0.5 rounded-[6px] border border-line bg-canvas p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => stepSymbol(-1)}
+                        aria-label="Previous symbol"
+                        title="Previous symbol"
+                        className="tap-target grid h-6 w-6 place-items-center rounded-[4px] text-faint transition-colors hover:bg-raised hover:text-ink"
+                      >
+                        <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                      <span className="min-w-[3.5rem] text-center font-mono text-[0.75rem] text-faint">
+                        {symbolIndex >= 0 ? symbolIndex + 1 : "-"} / {explanation.structure.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => stepSymbol(1)}
+                        aria-label="Next symbol"
+                        title="Next symbol"
+                        className="tap-target grid h-6 w-6 place-items-center rounded-[4px] text-faint transition-colors hover:bg-raised hover:text-ink"
+                      >
+                        <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : null}
                   <Link
                     href={`/app/repositories/${repositoryID}/explorer?path=${encodeURIComponent(path)}`}
                     className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"

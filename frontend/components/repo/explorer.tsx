@@ -73,9 +73,19 @@ export function Explorer({
   }, [files, query]);
 
   useEffect(() => {
-    const target = initialPath && files.some((candidate) => candidate.path === initialPath)
-      ? initialPath
-      : files.find((candidate) => !candidate.is_binary)?.path;
+    let remembered = "";
+    try {
+      remembered = localStorage.getItem(`lk-last-file:${repositoryID}`) ?? "";
+    } catch {
+      /* Storage is a preference; the first file is always a safe fallback. */
+    }
+    const deepLink =
+      initialPath && files.some((candidate) => candidate.path === initialPath) ? initialPath : "";
+    const resume =
+      !deepLink && remembered && files.some((candidate) => candidate.path === remembered)
+        ? remembered
+        : "";
+    const target = deepLink || resume || files.find((candidate) => !candidate.is_binary)?.path;
     if (target) void loadFile(target, target === initialPath ? initialLine : undefined);
     // The initial file is loaded once; later loads are user-driven.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -83,6 +93,11 @@ export function Explorer({
 
   async function loadFile(path: string, line?: number) {
     setSelectedPath(path);
+    try {
+      localStorage.setItem(`lk-last-file:${repositoryID}`, path);
+    } catch {
+      /* Remembering the last file is a convenience, never required. */
+    }
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       params.set("path", path);
