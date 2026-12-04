@@ -54,7 +54,7 @@ export default async function AuditPage() {
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-2 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
-          <AuditTable initial={logs} actions={actions} targetTypes={targetTypes} />
+          <AuditTable initial={logs} initialTotal={total} actions={actions} targetTypes={targetTypes} />
         </div>
 
         <div className="space-y-2">
@@ -67,7 +67,7 @@ export default async function AuditPage() {
             <ul className="space-y-1.5 px-4 py-3 text-[0.8125rem] leading-relaxed text-muted">
               <li>The digest covers the previous hash plus every field on the row.</li>
               <li>“Verify chain” recomputes the whole ledger and reports broken links.</li>
-              <li>Export writes the current filter to CSV, up to 10,000 rows.</li>
+              <li>Export writes the current filter to CSV or PDF, up to 2,000 rows; the PDF is a readable snapshot, not a signed file.</li>
               <li>Rows written before this build have no hash and are counted as legacy, not tampered.</li>
             </ul>
             <div className="border-t border-line px-4 py-2.5">

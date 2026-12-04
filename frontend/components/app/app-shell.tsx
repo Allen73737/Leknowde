@@ -417,6 +417,7 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [pressure, setPressure] = useState<{ status: number; until: number } | null>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const reduce = useReducedMotionSafe();
 
@@ -436,6 +437,26 @@ export function AppShell({
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
+
+  /*
+   * A 429 or 503 from any widget is a workspace-wide condition. One strip
+   * explains it and clears itself, instead of every card repeating an error.
+   */
+  useEffect(() => {
+    const onPressure = (event: Event) => {
+      const detail = (event as CustomEvent<{ status?: number }>).detail;
+      const status = detail?.status === 503 ? 503 : 429;
+      setPressure({ status, until: Date.now() + 12000 });
+    };
+    window.addEventListener("lk:service-pressure", onPressure);
+    return () => window.removeEventListener("lk:service-pressure", onPressure);
+  }, []);
+
+  useEffect(() => {
+    if (!pressure) return;
+    const timer = window.setTimeout(() => setPressure(null), Math.max(0, pressure.until - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [pressure]);
 
   /*
    * Unify theme and density with the account. The inline boot script can only
@@ -670,6 +691,27 @@ export function AppShell({
             </div>
           </div>
         </header>
+
+        {pressure ? (
+          <div role="status" className="border-b border-line bg-raised">
+            <div className="mx-auto flex w-full max-w-[112rem] flex-wrap items-center gap-x-2.5 gap-y-1 px-4 py-1.5 sm:px-6 lg:px-8">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+              <p className="min-w-0 flex-1 text-[0.75rem] leading-relaxed text-muted">
+                {pressure.status === 429
+                  ? "The API is throttling requests right now. Wait a moment and retry; the page keeps what it already loaded."
+                  : "The API is not answering reliably. Some actions may fail until it recovers."}
+              </p>
+              <button
+                type="button"
+                onClick={() => setPressure(null)}
+                className="tap-target inline-flex h-6 items-center gap-1 rounded-[4px] border border-line bg-surface px-1.5 text-[0.75rem] text-muted transition-colors hover:border-line-strong hover:text-ink"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+                Dismiss
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         <main id="main" className="mx-auto w-full max-w-[112rem] px-4 py-3.5 sm:px-6 lg:px-8 lg:py-4">
           {children}

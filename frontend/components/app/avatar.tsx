@@ -47,7 +47,7 @@ export function Avatar({
 
   return (
     <span
-      style={{ ...dimension, fontSize: Math.max(10, Math.round(size * 0.38)) }}
+      style={{ ...dimension, fontSize: Math.max(12, Math.round(size * 0.38)) }}
       className={cn(
         "grid shrink-0 place-items-center rounded-[6px] border border-accent/25 bg-accent/15 font-mono font-medium leading-none text-accent",
         className,

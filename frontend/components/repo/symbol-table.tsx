@@ -36,6 +36,12 @@ export function SymbolTable({
   const [kind, setKind] = useState("all");
   const [onlyExported, setOnlyExported] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>(readSort);
+  const [visible, setVisible] = useState(200);
+
+  /* A new filter starts from the top of its own result set. */
+  useEffect(() => {
+    setVisible(200);
+  }, [query, kind, onlyExported]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -167,8 +173,8 @@ export function SymbolTable({
           </label>
         </div>
         <p className="font-mono text-[0.75rem] text-faint">
-          {formatNumber(sorted.length)} shown · {formatNumber(total)} indexed
-          {total >= 1000 ? " (capped at 1,000)" : ""}
+          {formatNumber(sorted.length)} match · {formatNumber(total)} indexed
+          {total > symbols.length ? ` (first ${formatNumber(symbols.length)} loaded)` : ""}
         </p>
       </div>
 
@@ -198,7 +204,7 @@ export function SymbolTable({
               </tr>
             </thead>
             <tbody>
-              {sorted.slice(0, 500).map((symbol) => (
+              {sorted.slice(0, visible).map((symbol) => (
                 <tr key={symbol.id} className="border-b border-line/70 last:border-0 hover:bg-raised/40">
                   <td className="whitespace-nowrap px-3 py-2 align-top">
                     <Badge>{symbol.kind}</Badge>
@@ -248,10 +254,22 @@ export function SymbolTable({
               ))}
             </tbody>
           </table>
-          {sorted.length > 500 ? (
-            <p className="border-t border-line px-3 py-2 text-[0.75rem] text-faint">
-              Showing the first 500 matching symbols. Narrow the filter or use search to reach the rest.
-            </p>
+          {sorted.length > visible ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2.5">
+              <p className="text-[0.75rem] text-faint">
+                Showing {formatNumber(visible)} of {formatNumber(sorted.length)} matching symbols.
+                {total > symbols.length
+                  ? ` The server returned the first ${formatNumber(symbols.length)} of ${formatNumber(total)}; search in the code viewer for the rest.`
+                  : ""}
+              </p>
+              <button
+                type="button"
+                onClick={() => setVisible((current) => current + 200)}
+                className="tap-target inline-flex h-7 items-center rounded-[5px] border border-line bg-canvas px-2.5 text-[0.75rem] font-medium text-ink transition-colors hover:border-line-strong"
+              >
+                Show 200 more
+              </button>
+            </div>
           ) : null}
         </div>
       )}

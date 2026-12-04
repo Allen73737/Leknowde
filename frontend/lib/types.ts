@@ -363,6 +363,20 @@ export interface CodeNarrativeResponse {
   evidence?: { path: string; start_line: number; end_line: number; reason: string }[];
 }
 
+/** A stored explanation snapshot, independent of the current file revision. */
+export interface PinnedExplanation {
+  id: string;
+  repository_id: string;
+  file_path: string;
+  symbol: string;
+  content_sha: string;
+  title: string;
+  payload?: string;
+  created_by: string;
+  created_at: string;
+  stale: boolean;
+}
+
 export interface SearchResponse {
   query: string;
   files: FileMatch[];

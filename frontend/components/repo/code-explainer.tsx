@@ -19,9 +19,11 @@ import {
   ListTree,
   Loader2,
   MessageSquare,
+  Pin,
   ScanSearch,
   Search,
   Sparkles,
+  Trash2,
   Waypoints,
 } from "lucide-react";
 
@@ -31,7 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, EmptyState, MetricBand } from "@/components/ui/card";
 import { Input } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { apiClient } from "@/lib/client-api";
+import { apiClient, apiDelete, apiPost } from "@/lib/client-api";
 import { buildExplanationPdf } from "@/lib/explain-pdf";
 import { cn, formatBytes, formatNumber, plural } from "@/lib/format";
 import type {
@@ -42,6 +44,7 @@ import type {
   CodeFile,
   CodeNarrativeResponse,
   FileResponse,
+  PinnedExplanation,
 } from "@/lib/types";
 
 const MonacoCode = dynamic(() => import("@/components/code/monaco-code").then((mod) => mod.MonacoCode), {
@@ -169,6 +172,25 @@ function toMarkdown(
   return lines.join("\n");
 }
 
+/*
+ * The API contract is "arrays", but a stored pin or an older server build can
+ * still hand back null for a list that happens to be empty. Normalise at the
+ * boundary so every render path can map without a guard.
+ */
+function normaliseExplanation(exp: CodeExplanation): CodeExplanation {
+  return {
+    ...exp,
+    summary: exp.summary ?? [],
+    structure: exp.structure ?? [],
+    imports: exp.imports ?? [],
+    dependents: exp.dependents ?? [],
+    references: exp.references ?? [],
+    findings: exp.findings ?? [],
+    risks: exp.risks ?? [],
+    evidence: exp.evidence ?? [],
+    limits: exp.limits ?? [],
+  };
+}
 
 export function CodeExplainer({
   repositoryID,
@@ -197,6 +219,9 @@ export function CodeExplainer({
   const [narrativeLoading, setNarrativeLoading] = useState(false);
   const [focus, setFocus] = useState<{ start: number; end: number } | null>(null);
   const [refScope, setRefScope] = useState<"symbol" | "file">("symbol");
+  const [pins, setPins] = useState<PinnedExplanation[]>([]);
+  const [pinnedView, setPinnedView] = useState<PinnedExplanation | null>(null);
+  const [pinBusy, setPinBusy] = useState(false);
   const toast = useToast();
   const contentPath = useRef("");
   const excerptRef = useRef<HTMLDivElement | null>(null);
@@ -213,6 +238,7 @@ export function CodeExplainer({
     params.set("path", nextPath);
     if (nextSymbol) params.set("symbol", nextSymbol);
     else params.delete("symbol");
+    params.delete("pin");
     window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
   }, []);
 
@@ -234,6 +260,7 @@ export function CodeExplainer({
       setLoading(true);
       setError("");
       setNarrative(null);
+      setPinnedView(null);
       try {
         const query = new URLSearchParams({ path: target });
         if (symbol) query.set("symbol", symbol);
@@ -241,7 +268,7 @@ export function CodeExplainer({
           apiClient<CodeExplanation>(`/repositories/${repositoryID}/explain?${query.toString()}`),
           loadContent(target),
         ]);
-        setExplanation(result);
+        setExplanation(normaliseExplanation(result));
         const selected = result.symbol;
         if (selected) setFocus({ start: selected.start_line, end: selected.end_line });
         else setFocus({ start: 1, end: Math.min(result.file.line_count || 80, 120) });
@@ -255,7 +282,112 @@ export function CodeExplainer({
     [loadContent, repositoryID],
   );
 
+  const loadPins = useCallback(async () => {
+    try {
+      const result = await apiClient<{ pins: PinnedExplanation[] }>(`/repositories/${repositoryID}/explanations`);
+      setPins(result.pins ?? []);
+      return result.pins ?? [];
+    } catch {
+      /* Pins are an aid; a failed list must not block the live explanation. */
+      return [];
+    }
+  }, [repositoryID]);
+
+  const openPinByID = useCallback(
+    async (pinID: string) => {
+      setLoading(true);
+      setError("");
+      try {
+        const result = await apiClient<{ pin: PinnedExplanation }>(`/repositories/${repositoryID}/explanations/${pinID}`);
+        const stored = result.pin;
+        if (!stored.payload) throw new Error("This snapshot has no stored payload.");
+        const parsed = normaliseExplanation(JSON.parse(stored.payload) as CodeExplanation);
+        setExplanation(parsed);
+        setPinnedView(stored);
+        setNarrative(null);
+        setPath(parsed.file.path);
+        setSymbolKey(parsed.symbol ? parsed.symbol.qualified_name || parsed.symbol.name : "");
+        setFocus(
+          parsed.symbol
+            ? { start: parsed.symbol.start_line, end: parsed.symbol.end_line }
+            : { start: 1, end: Math.min(parsed.file.line_count || 80, 120) },
+        );
+        const params = new URLSearchParams(window.location.search);
+        params.set("pin", stored.id);
+        window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
+        contentPath.current = "";
+        setContent("");
+        try {
+          await loadContent(parsed.file.path);
+        } catch {
+          /* The file may have been deleted; the snapshot still stands alone. */
+        }
+      } catch (cause) {
+        setExplanation(null);
+        setError(cause instanceof Error ? cause.message : "Could not open the pinned explanation.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadContent, repositoryID],
+  );
+
+  async function pinCurrent() {
+    if (!explanation || pinBusy) return;
+    setPinBusy(true);
+    const symbol = explanation.symbol
+      ? symbolKey || explanation.symbol.qualified_name || explanation.symbol.name
+      : "";
+    try {
+      const result = await apiPost<{ pin: PinnedExplanation }>(`/repositories/${repositoryID}/explanations`, {
+        path: explanation.file.path,
+        symbol,
+      });
+      await loadPins();
+      toast.push({
+        tone: "success",
+        title: "Snapshot pinned",
+        description: `${explanation.file.path}${symbol ? ` · ${symbol}` : ""} is stored at sha ${(result.pin.content_sha || "").slice(0, 10)}.`,
+      });
+    } catch (cause) {
+      toast.push({
+        tone: "danger",
+        title: "Could not pin this explanation",
+        description: cause instanceof Error ? cause.message : undefined,
+      });
+    } finally {
+      setPinBusy(false);
+    }
+  }
+
+  async function unpin(pin: PinnedExplanation) {
+    try {
+      await apiDelete(`/repositories/${repositoryID}/explanations/${pin.id}`);
+      setPins((current) => current.filter((item) => item.id !== pin.id));
+      if (pinnedView?.id === pin.id) {
+        /* The open record is gone; fall back to the live derivation if it exists. */
+        await choosePath(pin.file_path, pin.symbol);
+      }
+      toast.push({ tone: "success", title: "Pin removed", description: pin.title });
+    } catch (cause) {
+      toast.push({
+        tone: "danger",
+        title: "Could not remove the pin",
+        description: cause instanceof Error ? cause.message : undefined,
+      });
+    }
+  }
+
   useEffect(() => {
+    void loadPins();
+  }, [loadPins]);
+
+  useEffect(() => {
+    const pinID = new URLSearchParams(window.location.search).get("pin");
+    if (pinID) {
+      void openPinByID(pinID);
+      return;
+    }
     const target =
       initialPath && files.some((file) => file.path === initialPath)
         ? initialPath
@@ -284,6 +416,7 @@ export function CodeExplainer({
     const key = symbol.qualified_name || symbol.name;
     setSymbolKey(key);
     setRefScope("symbol");
+    setPinnedView(null);
     setFocus({ start: symbol.start_line, end: symbol.end_line });
     syncURL(path, key);
     setNarrative(null);
@@ -314,7 +447,8 @@ export function CodeExplainer({
     if (target) void chooseSymbol(target);
   }
 
-  function focusRange(start: number, end: number) {    setFocus({ start, end });
+  function focusRange(start: number, end: number) {
+    setFocus({ start, end });
     const node = excerptRef.current;
     if (!node) return;
     const reduce =
@@ -411,6 +545,18 @@ export function CodeExplainer({
   }
 
   const metrics = explanation?.metrics;
+  const currentSymbol = explanation?.symbol
+    ? symbolKey || explanation.symbol.qualified_name || explanation.symbol.name
+    : "";
+  const alreadyPinned = Boolean(
+    explanation &&
+      pins.some(
+        (pin) =>
+          pin.file_path === explanation.file.path &&
+          pin.symbol === currentSymbol &&
+          pin.content_sha === explanation.file.content_sha,
+      ),
+  );
 
   /*
    * The API returns every call edge touching the file. When one symbol is
@@ -469,6 +615,47 @@ export function CodeExplainer({
             </ul>
           )}
         </div>
+        {pins.length > 0 ? (
+          <div className="shrink-0 border-t border-line">
+            <div className="flex items-center justify-between px-2.5 py-1.5">
+              <p className="meta-label">Pinned snapshots</p>
+              <span className="font-mono text-[0.75rem] text-faint">{pins.length}</span>
+            </div>
+            <ul className="max-h-[180px] overflow-y-auto px-1.5 pb-1.5">
+              {pins.map((pin) => (
+                <li key={pin.id} className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void openPinByID(pin.id)}
+                    aria-current={pinnedView?.id === pin.id ? "true" : undefined}
+                    className={cn(
+                      "min-w-0 flex-1 rounded-[5px] px-1.5 py-1 text-left transition-colors",
+                      pinnedView?.id === pin.id ? "bg-raised" : "hover:bg-raised/60",
+                    )}
+                    title={pin.title}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span className="min-w-0 truncate font-mono text-[0.75rem] text-muted">{pin.file_path}</span>
+                      {pin.stale ? <Badge tone="warning">stale</Badge> : null}
+                    </span>
+                    <span className="mt-0.5 block truncate font-mono text-[0.75rem] text-faint">
+                      {pin.symbol || "whole file"} · sha {pin.content_sha.slice(0, 7) || "unknown"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void unpin(pin)}
+                    aria-label={`Remove pinned explanation ${pin.title}`}
+                    title="Remove pin"
+                    className="grid h-6 w-6 shrink-0 place-items-center rounded-[4px] text-faint transition-colors hover:bg-raised hover:text-danger"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-2.5 py-1.5 font-mono text-[0.75rem] text-faint">
           <span>{files.length} indexed</span>
           <span>read-only</span>
@@ -501,6 +688,7 @@ export function CodeExplainer({
                       <ScanSearch className="h-3 w-3" aria-hidden="true" />
                       deterministic
                     </Badge>
+                    {pinnedView ? <Badge tone="warning">pinned snapshot</Badge> : null}
                     {explanation.file.is_binary ? <Badge tone="warning">binary</Badge> : null}
                     <Badge>{explanation.file.language || "plain text"}</Badge>
                   </div>
@@ -509,6 +697,14 @@ export function CodeExplainer({
                     {formatNumber(explanation.file.line_count)} lines · {formatBytes(explanation.file.size)} · sha{" "}
                     {(explanation.file.content_sha || "").slice(0, 10) || "unknown"}
                   </p>
+                  {pinnedView ? (
+                    <p className="mt-1 text-[0.75rem] text-faint">
+                      Snapshot pinned {new Date(pinnedView.created_at).toLocaleDateString()}
+                      {pinnedView.stale
+                        ? " · the file has changed since, so the live view may differ from this record."
+                        : " · this still matches the indexed file."}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                   {explanation.structure.length > 1 ? (
@@ -536,6 +732,30 @@ export function CodeExplainer({
                       </button>
                     </div>
                   ) : null}
+                  {pinnedView ? (
+                    <button
+                      type="button"
+                      onClick={() => void choosePath(pinnedView.file_path, pinnedView.symbol)}
+                      className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
+                    >
+                      <FileCode2 className="h-3 w-3" aria-hidden="true" />
+                      Live file
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => void pinCurrent()}
+                    disabled={pinBusy || alreadyPinned}
+                    title={alreadyPinned ? "This exact snapshot is already pinned" : "Store this snapshot so it survives re-indexing"}
+                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink disabled:opacity-60"
+                  >
+                    {pinBusy ? (
+                      <Loader2 className="h-3 w-3 animate-spin text-accent" aria-hidden="true" />
+                    ) : (
+                      <Pin className="h-3 w-3 text-faint" aria-hidden="true" />
+                    )}
+                    {alreadyPinned ? "Pinned" : "Pin snapshot"}
+                  </button>
                   <Link
                     href={`/app/repositories/${repositoryID}/explorer?path=${encodeURIComponent(path)}`}
                     className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"

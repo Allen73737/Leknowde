@@ -95,6 +95,23 @@ type File struct {
 	Content    string `json:"content,omitempty"`
 }
 
+// PinnedExplanation is one stored explanation snapshot. Payload is the exact
+// JSON the explainer rendered, and ContentSHA names the file revision it was
+// built from, so a stale pin can be labelled instead of silently changing.
+type PinnedExplanation struct {
+	ID             string `json:"id"`
+	OrganizationID string `json:"-"`
+	RepositoryID   string `json:"repository_id"`
+	FilePath       string `json:"file_path"`
+	Symbol         string `json:"symbol"`
+	ContentSHA     string `json:"content_sha"`
+	Title          string `json:"title"`
+	Payload        string `json:"payload,omitempty"`
+	CreatedBy      string `json:"created_by"`
+	CreatedAt      string `json:"created_at"`
+	Stale          bool   `json:"stale"`
+}
+
 type TreeNode struct {
 	Path     string     `json:"path"`
 	Name     string     `json:"name"`

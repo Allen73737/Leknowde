@@ -8,6 +8,8 @@ import {
   ChevronsUpDown,
   Copy,
   Download,
+  FileDown,
+  Link2,
   Loader2,
   Search,
   ShieldAlert,
@@ -19,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/field";
 import { Timestamp } from "@/components/ui/timestamp";
+import { buildAuditPdf } from "@/lib/audit-pdf";
 import { apiClient } from "@/lib/client-api";
 import { cn, formatDateTime } from "@/lib/format";
 import type { AuditChainReport, AuditLog, AuditLogsResponse } from "@/lib/types";
@@ -86,15 +89,17 @@ function toQuery(filters: Filters, extra: Record<string, string> = {}): string {
 
 export function AuditTable({
   initial,
+  initialTotal,
   actions,
   targetTypes,
 }: {
   initial: AuditLog[];
+  initialTotal?: number;
   actions: string[];
   targetTypes: string[];
 }) {
   const [logs, setLogs] = useState<AuditLog[]>(initial);
-  const [total, setTotal] = useState(initial.length);
+  const [total, setTotal] = useState(initialTotal ?? initial.length);
   const [next, setNext] = useState("");
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [loading, setLoading] = useState(false);
@@ -104,8 +109,20 @@ export function AuditTable({
   const [openID, setOpenID] = useState<string | null>(null);
   const [chain, setChain] = useState<AuditChainReport | null>(null);
   const [chainBusy, setChainBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfNote, setPdfNote] = useState("");
   const requestID = useRef(0);
   const firstRun = useRef(true);
+
+  /* A shared link can point at one entry; open it and bring it into view. */
+  useEffect(() => {
+    const entry = new URLSearchParams(window.location.search).get("entry");
+    if (!entry) return;
+    setOpenID(entry);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`audit-${entry}`)?.scrollIntoView({ block: "center" });
+    });
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -182,6 +199,68 @@ export function AuditTable({
     } catch {
       /* clipboard may be unavailable; the value stays selectable */
     }
+  }
+
+  /**
+   * Exports the whole filter, not just the rows on screen. The loop follows the
+   * server cursor and stops at 2,000 rows so a long ledger cannot lock the tab.
+   */
+  async function exportPdf() {
+    if (pdfBusy) return;
+    setPdfBusy(true);
+    setPdfNote("");
+    setError("");
+    try {
+      const collected: AuditLog[] = [];
+      const seen = new Set<string>();
+      let cursor = "";
+      for (let page = 0; page < 12; page += 1) {
+        const query = toQuery(filters, cursor ? { limit: "200", cursor } : { limit: "200" });
+        const response = await apiClient<AuditLogsResponse>(`/audit-logs?${query}`);
+        for (const log of response.logs ?? []) {
+          if (!seen.has(log.id)) {
+            seen.add(log.id);
+            collected.push(log);
+          }
+        }
+        cursor = response.next ?? "";
+        if (!cursor || collected.length >= 2000) break;
+      }
+      const scope = [
+        { label: "Search", value: filters.q.trim() },
+        { label: "Action", value: filters.action },
+        { label: "Target", value: filters.targetType },
+        { label: "Actor", value: filters.actor.trim() },
+        { label: "From", value: filters.from },
+        { label: "To", value: filters.to },
+      ];
+      const bytes = await buildAuditPdf({ logs: collected, total, scope, generatedAt: new Date() });
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const blob = new Blob([copy.buffer], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `leknowde-audit-${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setPdfNote(`PDF: ${collected.length} event${collected.length === 1 ? "" : "s"}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not build the audit PDF.");
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
+  function toggleOpen(id: string) {
+    const nextID = openID === id ? null : id;
+    setOpenID(nextID);
+    const params = new URLSearchParams(window.location.search);
+    if (nextID) params.set("entry", nextID);
+    else params.delete("entry");
+    window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
   }
 
   const sorted = useMemo(() => {
@@ -321,6 +400,16 @@ export function AuditTable({
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export CSV
             </a>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              loading={pdfBusy}
+              onClick={() => void exportPdf()}
+              title="Build a PDF from every event matching the current filter"
+            >
+              <FileDown className="h-3.5 w-3.5" aria-hidden="true" /> Export PDF
+            </Button>
             <Button type="button" size="sm" variant="outline" loading={chainBusy} onClick={() => void verify()}>
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" /> Verify chain
             </Button>
@@ -336,6 +425,7 @@ export function AuditTable({
             </span>
           ) : null}
           <span className="text-faint">Newest first · column sort applies to loaded rows only</span>
+          {pdfNote ? <span className="text-accent">{pdfNote}</span> : null}
         </div>
       </div>
 
@@ -401,11 +491,11 @@ export function AuditTable({
                   const open = openID === log.id;
                   return (
                     <Fragment key={log.id}>
-                      <tr className="align-top">
+                      <tr className="align-top" id={`audit-${log.id}`}>
                         <td className="px-2 py-2 text-center">
                           <button
                             type="button"
-                            onClick={() => setOpenID(open ? null : log.id)}
+                            onClick={() => toggleOpen(log.id)}
                             aria-expanded={open}
                             aria-label={open ? "Hide metadata" : `Show metadata for ${log.action}`}
                             className="tap-target row-link inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-faint transition-colors hover:bg-raised hover:text-ink"
@@ -453,7 +543,22 @@ export function AuditTable({
                           <td colSpan={5} className="px-4 py-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <p className="meta-label">Recorded metadata</p>
-                              <div className="flex items-center gap-2 font-mono text-[0.75rem] text-faint">
+                              <div className="flex flex-wrap items-center gap-2 font-mono text-[0.75rem] text-faint">
+                                <button
+                                  type="button"
+                                  onClick={() => void copy(JSON.stringify(log, null, 2))}
+                                  className="tap-target inline-flex h-6 items-center gap-1 rounded-[4px] border border-line bg-surface px-1.5 transition-colors hover:border-line-strong hover:text-ink"
+                                >
+                                  <Copy className="h-3 w-3" aria-hidden="true" /> copy JSON
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void copy(`${window.location.origin}${window.location.pathname}?entry=${log.id}`)}
+                                  className="tap-target inline-flex h-6 items-center gap-1 rounded-[4px] border border-line bg-surface px-1.5 transition-colors hover:border-line-strong hover:text-ink"
+                                  title="Copy a link that opens this entry"
+                                >
+                                  <Link2 className="h-3 w-3" aria-hidden="true" /> copy link
+                                </button>
                                 <span>{log.id}</span>
                                 <button
                                   type="button"
@@ -465,6 +570,29 @@ export function AuditTable({
                                 </button>
                               </div>
                             </div>
+                            <dl className="mt-1.5 grid grid-cols-2 gap-x-6 gap-y-1 text-[0.8125rem] sm:grid-cols-4">
+                              <div className="min-w-0">
+                                <dt className="meta-label">Actor</dt>
+                                <dd className="truncate text-ink" title={log.actor_email || "system"}>
+                                  {log.actor_email || "system"}
+                                </dd>
+                              </div>
+                              <div className="min-w-0">
+                                <dt className="meta-label">Client IP</dt>
+                                <dd className="font-mono text-[0.75rem] text-muted">{log.ip || "not recorded"}</dd>
+                              </div>
+                              <div className="min-w-0">
+                                <dt className="meta-label">Target</dt>
+                                <dd className="truncate font-mono text-[0.75rem] text-muted" title={log.target_id}>
+                                  {log.target_type || "unknown"}
+                                  {log.target_id ? `: ${log.target_id}` : ""}
+                                </dd>
+                              </div>
+                              <div className="min-w-0">
+                                <dt className="meta-label">Recorded</dt>
+                                <dd className="font-mono text-[0.75rem] text-muted">{formatDateTime(log.created_at)}</dd>
+                              </div>
+                            </dl>
                             {metadata === "—" ? (
                               <p className="mt-1.5 text-[0.8125rem] text-faint">No metadata was attached to this event.</p>
                             ) : (

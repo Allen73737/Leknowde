@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"github.com/leknowde/platform/backend/internal/aiclient"
 	"github.com/leknowde/platform/backend/internal/analysis"
 	"github.com/leknowde/platform/backend/internal/models"
+	"github.com/leknowde/platform/backend/internal/store"
 )
 
 // ---------------------------------------------------------------------------
@@ -311,4 +314,123 @@ func errorString(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// ---------------------------------------------------------------------------
+// Pinned explanations
+// ---------------------------------------------------------------------------
+
+// handleListPinned returns metadata for the repository's snapshots. A pin is
+// stale when the file no longer exists or its content hash has moved on; the
+// stored payload is untouched, which is the point of pinning.
+func (s *Server) handleListPinned(c *gin.Context) {
+	repo, okRepo := s.requireRepository(c)
+	if !okRepo {
+		return
+	}
+	ctx := c.Request.Context()
+	pins, err := s.store.ListPinnedExplanations(ctx, orgID(c), repo.ID, 100)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load_failed", "Could not list pinned explanations.")
+		return
+	}
+	branch := branchOrDefault(c, repo)
+	for i := range pins {
+		file, fileErr := s.store.GetFile(ctx, repo.ID, branch, pins[i].FilePath)
+		if fileErr != nil || file.ContentSHA != pins[i].ContentSHA {
+			pins[i].Stale = true
+		}
+	}
+	ok(c, gin.H{"pins": pins})
+}
+
+func (s *Server) handlePinExplanation(c *gin.Context) {
+	repo, okRepo := s.requireRepository(c)
+	if !okRepo {
+		return
+	}
+	var req struct {
+		Path   string `json:"path" binding:"required"`
+		Symbol string `json:"symbol"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "invalid_request", "A file path is required.")
+		return
+	}
+	ctx := c.Request.Context()
+	branch := branchOrDefault(c, repo)
+	file, err := s.store.GetFile(ctx, repo.ID, branch, req.Path)
+	if err != nil {
+		fail(c, http.StatusNotFound, "not_found", "File not found on this branch, so there is nothing to pin.")
+		return
+	}
+	explanation, err := s.explainFile(ctx, repo.ID, file, req.Symbol)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load_failed", "Could not assemble an explanation to pin.")
+		return
+	}
+	payload, err := json.Marshal(explanation)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "encode_failed", "Could not encode the explanation snapshot.")
+		return
+	}
+	symbol := strings.TrimSpace(req.Symbol)
+	pin, err := s.store.CreatePinnedExplanation(ctx, models.PinnedExplanation{
+		OrganizationID: orgID(c),
+		RepositoryID:   repo.ID,
+		FilePath:       file.Path,
+		Symbol:         symbol,
+		ContentSHA:     file.ContentSHA,
+		Title:          store.PinTitle(file.Path, symbol),
+		Payload:        string(payload),
+		CreatedBy:      userID(c),
+	})
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "save_failed", "Could not store the pinned explanation.")
+		return
+	}
+	s.audit(c, "code.explain_pin", "repository", repo.ID,
+		fmt.Sprintf(`{"path":%q,"symbol":%q,"sha":%q}`, promptSafe(file.Path), promptSafe(symbol), file.ContentSHA))
+	pin.Payload = ""
+	pin.Stale = false
+	ok(c, gin.H{"pin": pin})
+}
+
+func (s *Server) handleGetPinned(c *gin.Context) {
+	repo, okRepo := s.requireRepository(c)
+	if !okRepo {
+		return
+	}
+	ctx := c.Request.Context()
+	pin, err := s.store.GetPinnedExplanation(ctx, orgID(c), repo.ID, c.Param("pinID"))
+	if errors.Is(err, store.ErrNotFound) {
+		fail(c, http.StatusNotFound, "not_found", "Pinned explanation not found.")
+		return
+	}
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "load_failed", "Could not load the pinned explanation.")
+		return
+	}
+	file, fileErr := s.store.GetFile(ctx, repo.ID, branchOrDefault(c, repo), pin.FilePath)
+	pin.Stale = fileErr != nil || file.ContentSHA != pin.ContentSHA
+	ok(c, gin.H{"pin": pin})
+}
+
+func (s *Server) handleDeletePinned(c *gin.Context) {
+	repo, okRepo := s.requireRepository(c)
+	if !okRepo {
+		return
+	}
+	err := s.store.DeletePinnedExplanation(c.Request.Context(), orgID(c), repo.ID, c.Param("pinID"))
+	if errors.Is(err, store.ErrNotFound) {
+		fail(c, http.StatusNotFound, "not_found", "Pinned explanation not found.")
+		return
+	}
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "delete_failed", "Could not remove the pinned explanation.")
+		return
+	}
+	s.audit(c, "code.explain_unpin", "repository", repo.ID,
+		fmt.Sprintf(`{"pin":%q}`, promptSafe(c.Param("pinID"))))
+	c.Status(http.StatusNoContent)
 }

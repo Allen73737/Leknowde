@@ -121,7 +121,9 @@ const deterministicNotice = "Deterministic explanation assembled from indexed so
 
 // ExplainFile builds the structured explanation served by the code explainer.
 func ExplainFile(in ExplainInput) Explanation {
-	symbols := append([]ExplainSymbol(nil), in.Symbols...)
+	// Empty lists must serialize as [] rather than null: the web client maps
+	// over these fields directly and a null breaks the render.
+	symbols := append([]ExplainSymbol{}, in.Symbols...)
 	sort.SliceStable(symbols, func(i, j int) bool {
 		if symbols[i].StartLine != symbols[j].StartLine {
 			return symbols[i].StartLine < symbols[j].StartLine
@@ -129,15 +131,15 @@ func ExplainFile(in ExplainInput) Explanation {
 		return symbols[i].Name < symbols[j].Name
 	})
 
-	imports := append([]ExplainEdge(nil), in.Imports...)
-	dependents := append([]ExplainEdge(nil), in.Dependents...)
+	imports := append([]ExplainEdge{}, in.Imports...)
+	dependents := append([]ExplainEdge{}, in.Dependents...)
 	sortEdges(imports)
 	sortEdges(dependents)
 
-	calls := append([]ExplainCall(nil), in.Calls...)
+	calls := append([]ExplainCall{}, in.Calls...)
 	sort.SliceStable(calls, func(i, j int) bool { return calls[i].Line < calls[j].Line })
 
-	findings := append([]ExplainFinding(nil), in.Findings...)
+	findings := append([]ExplainFinding{}, in.Findings...)
 	sort.SliceStable(findings, func(i, j int) bool {
 		si, sj := severityRank(findings[i].Severity), severityRank(findings[j].Severity)
 		if si != sj {

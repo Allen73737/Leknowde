@@ -4,6 +4,7 @@ import type {
   CodeExplanation,
   CodeNarrativeResponse,
 } from "@/lib/types";
+import { plain } from "@/lib/pdf-text";
 
 /**
  * Builds the downloadable PDF for one explanation.
@@ -23,45 +24,6 @@ const FAINT = [0.54, 0.56, 0.53] as const;
 const ACCENT = [65 / 255, 87 / 255, 64 / 255] as const;
 const RULE = [0.84, 0.85, 0.83] as const;
 const WASH = [0.965, 0.968, 0.96] as const;
-
-const PUNCTUATION: Record<string, string> = {
-  "\u2014": "-",
-  "\u2013": "-",
-  "\u00b7": "-",
-  "\u2192": "->",
-  "\u2190": "<-",
-  "\u2026": "...",
-  "\u201c": '"',
-  "\u201d": '"',
-  "\u2018": "'",
-  "\u2019": "'",
-  "\u00d7": "x",
-  "\u2264": "<=",
-  "\u2265": ">=",
-  "\u2022": "-",
-  "\u00a0": " ",
-};
-
-/** The base-14 fonts are WinAnsi only, so fold anything exotic to ASCII. */
-function plain(value: string): string {
-  let out = "";
-  for (const char of value ?? "") {
-    const mapped = PUNCTUATION[char];
-    if (mapped) {
-      out += mapped;
-      continue;
-    }
-    const code = char.codePointAt(0) ?? 0;
-    if (code === 9) {
-      out += "  ";
-    } else if ((code >= 32 && code <= 126) || (code >= 160 && code <= 255)) {
-      out += char;
-    } else {
-      out += "?";
-    }
-  }
-  return out;
-}
 
 export interface PdfInput {
   explanation: CodeExplanation;
