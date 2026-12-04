@@ -69,7 +69,7 @@ export default async function ArchitectureDiffPage({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Change intelligence"
         title="Temporal architecture diff"
@@ -123,7 +123,7 @@ export default async function ArchitectureDiffPage({
                     </div>
                     {diff.added_files.length > 0 && (
                       <div className="mt-3 space-y-1">
-                        <p className="text-[0.7rem] font-medium text-faint">Added</p>
+                        <p className="text-[0.75rem] font-medium text-faint">Added</p>
                         {diff.added_files.slice(0, 10).map((f) => (
                           <p key={f} className="font-mono text-[0.75rem] text-muted truncate">
                             {f}
@@ -133,7 +133,7 @@ export default async function ArchitectureDiffPage({
                     )}
                     {diff.removed_files.length > 0 && (
                       <div className="mt-3 space-y-1">
-                        <p className="text-[0.7rem] font-medium text-faint">Removed</p>
+                        <p className="text-[0.75rem] font-medium text-faint">Removed</p>
                         {diff.removed_files.slice(0, 10).map((f) => (
                           <p key={f} className="font-mono text-[0.75rem] text-muted truncate">
                             {f}
@@ -206,7 +206,7 @@ export default async function ArchitectureDiffPage({
                 <CardHeader title="API changes" description="Endpoints added or removed between the two snapshots." />
                 <div className="grid gap-3 px-4 py-3">
                   <div className="min-w-0">
-                    <p className="text-[0.7rem] font-medium text-faint">Added ({formatNumber(diff.added_apis.length)})</p>
+                    <p className="text-[0.75rem] font-medium text-faint">Added ({formatNumber(diff.added_apis.length)})</p>
                     <ul className="space-y-1 mt-1">
                       {diff.added_apis.slice(0, 12).map((api) => (
                         <li key={api} className="font-mono text-[0.75rem] text-muted truncate">{api}</li>
@@ -215,7 +215,7 @@ export default async function ArchitectureDiffPage({
                     </ul>
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[0.7rem] font-medium text-faint">Removed ({formatNumber(diff.removed_apis.length)})</p>
+                    <p className="text-[0.75rem] font-medium text-faint">Removed ({formatNumber(diff.removed_apis.length)})</p>
                     <ul className="space-y-1 mt-1">
                       {diff.removed_apis.slice(0, 12).map((api) => (
                         <li key={api} className="font-mono text-[0.75rem] text-muted truncate">{api}</li>

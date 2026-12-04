@@ -315,12 +315,16 @@ export function CodeExplainer({
         const params = new URLSearchParams(window.location.search);
         params.set("pin", stored.id);
         window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
-        contentPath.current = "";
-        setContent("");
-        try {
-          await loadContent(parsed.file.path);
-        } catch {
-          /* The file may have been deleted; the snapshot still stands alone. */
+        /* Keep the excerpt mounted when the pin points at the file already open:
+           a needless reset collapses the editor and shifts the reader's scroll. */
+        if (contentPath.current !== parsed.file.path) {
+          contentPath.current = "";
+          setContent("");
+          try {
+            await loadContent(parsed.file.path);
+          } catch {
+            /* The file may have been deleted; the snapshot still stands alone. */
+          }
         }
       } catch (cause) {
         setExplanation(null);
@@ -574,7 +578,7 @@ export function CodeExplainer({
   }, [explanation, refScope]);
 
   return (
-    <div className="grid gap-2 lg:grid-cols-[272px_minmax(0,1fr)]">
+    <div className="grid gap-3 lg:grid-cols-[300px_minmax(0,1fr)]">
       <aside className="overflow-hidden rounded-card border border-line bg-surface shadow-card lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100vh-7rem)] lg:flex-col lg:self-start">
         <div className="shrink-0 border-b border-line p-2.5">
           <label className="relative block">
@@ -619,7 +623,7 @@ export function CodeExplainer({
           <div className="shrink-0 border-t border-line">
             <div className="flex items-center justify-between px-2.5 py-1.5">
               <p className="meta-label">Pinned snapshots</p>
-              <span className="font-mono text-[0.75rem] text-faint">{pins.length}</span>
+              <span className="font-mono text-[0.8125rem] text-faint">{pins.length}</span>
             </div>
             <ul className="max-h-[180px] overflow-y-auto px-1.5 pb-1.5">
               {pins.map((pin) => (
@@ -635,10 +639,10 @@ export function CodeExplainer({
                     title={pin.title}
                   >
                     <span className="flex items-center gap-1.5">
-                      <span className="min-w-0 truncate font-mono text-[0.75rem] text-muted">{pin.file_path}</span>
+                      <span className="min-w-0 truncate font-mono text-[0.8125rem] text-muted">{pin.file_path}</span>
                       {pin.stale ? <Badge tone="warning">stale</Badge> : null}
                     </span>
-                    <span className="mt-0.5 block truncate font-mono text-[0.75rem] text-faint">
+                    <span className="mt-0.5 block truncate font-mono text-[0.8125rem] text-faint">
                       {pin.symbol || "whole file"} · sha {pin.content_sha.slice(0, 7) || "unknown"}
                     </span>
                   </button>
@@ -656,13 +660,13 @@ export function CodeExplainer({
             </ul>
           </div>
         ) : null}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-2.5 py-1.5 font-mono text-[0.75rem] text-faint">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-2.5 py-1.5 font-mono text-[0.8125rem] text-faint">
           <span>{files.length} indexed</span>
           <span>read-only</span>
         </div>
       </aside>
 
-      <div className="min-w-0 space-y-2">
+      <div className="min-w-0 space-y-3">
         {loading && !explanation ? (
           <Card>
             <div className="flex h-[360px] flex-col items-center justify-center gap-3 text-[0.875rem] text-faint">
@@ -681,7 +685,7 @@ export function CodeExplainer({
         ) : explanation ? (
           <>
             <div className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <Badge tone="accent">
@@ -693,12 +697,12 @@ export function CodeExplainer({
                     <Badge>{explanation.file.language || "plain text"}</Badge>
                   </div>
                   <h2 className="mt-2 truncate font-mono text-[1rem] text-ink">{explanation.file.path}</h2>
-                  <p className="mt-1 font-mono text-[0.75rem] text-faint">
+                  <p className="mt-1 font-mono text-[0.8125rem] text-faint">
                     {formatNumber(explanation.file.line_count)} lines · {formatBytes(explanation.file.size)} · sha{" "}
                     {(explanation.file.content_sha || "").slice(0, 10) || "unknown"}
                   </p>
                   {pinnedView ? (
-                    <p className="mt-1 text-[0.75rem] text-faint">
+                    <p className="mt-1 text-[0.8125rem] text-faint">
                       Snapshot pinned {new Date(pinnedView.created_at).toLocaleDateString()}
                       {pinnedView.stale
                         ? " · the file has changed since, so the live view may differ from this record."
@@ -718,7 +722,7 @@ export function CodeExplainer({
                       >
                         <ChevronUp className="h-3 w-3" aria-hidden="true" />
                       </button>
-                      <span className="min-w-[3.5rem] text-center font-mono text-[0.75rem] text-faint">
+                      <span className="min-w-[3.5rem] text-center font-mono text-[0.8125rem] text-faint">
                         {symbolIndex >= 0 ? symbolIndex + 1 : "-"} / {explanation.structure.length}
                       </span>
                       <button
@@ -736,7 +740,7 @@ export function CodeExplainer({
                     <button
                       type="button"
                       onClick={() => void choosePath(pinnedView.file_path, pinnedView.symbol)}
-                      className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
+                      className="tap-target inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2.5 text-[0.8125rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
                     >
                       <FileCode2 className="h-3 w-3" aria-hidden="true" />
                       Live file
@@ -747,7 +751,7 @@ export function CodeExplainer({
                     onClick={() => void pinCurrent()}
                     disabled={pinBusy || alreadyPinned}
                     title={alreadyPinned ? "This exact snapshot is already pinned" : "Store this snapshot so it survives re-indexing"}
-                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink disabled:opacity-60"
+                    className="tap-target inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2.5 text-[0.8125rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink disabled:opacity-60"
                   >
                     {pinBusy ? (
                       <Loader2 className="h-3 w-3 animate-spin text-accent" aria-hidden="true" />
@@ -758,7 +762,7 @@ export function CodeExplainer({
                   </button>
                   <Link
                     href={`/app/repositories/${repositoryID}/explorer?path=${encodeURIComponent(path)}`}
-                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
+                    className="tap-target inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2.5 text-[0.8125rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
                   >
                     <FileCode2 className="h-3 w-3" aria-hidden="true" />
                     Open in viewer
@@ -767,7 +771,7 @@ export function CodeExplainer({
                     href={`/app/repositories/${repositoryID}/assistant?q=${encodeURIComponent(
                       `Explain ${path}${symbolKey ? ` and the symbol ${symbolKey}` : ""}: its purpose, control flow, dependencies and what deserves review.`,
                     )}`}
-                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
+                    className="tap-target inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2.5 text-[0.8125rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
                   >
                     <MessageSquare className="h-3 w-3" aria-hidden="true" />
                     Ask assistant
@@ -775,7 +779,7 @@ export function CodeExplainer({
                   <button
                     type="button"
                     onClick={() => void copyValue(explanation.summary.join("\n"), "Summary")}
-                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
+                    className="tap-target inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2.5 text-[0.8125rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
                   >
                     {copied === "Summary" ? (
                       <Check className="h-3 w-3 text-success" aria-hidden="true" />
@@ -788,7 +792,7 @@ export function CodeExplainer({
                     type="button"
                     onClick={downloadMarkdown}
                     title="Download the explanation as a Markdown file"
-                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
+                    className="tap-target inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2.5 text-[0.8125rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
                   >
                     <ClipboardList className="h-3 w-3 text-faint" aria-hidden="true" />
                     Markdown
@@ -798,7 +802,7 @@ export function CodeExplainer({
                     onClick={() => void downloadPdf()}
                     disabled={pdfBusy}
                     title="Download the explanation as a PDF"
-                    className="tap-target inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2 text-[0.75rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink disabled:opacity-60"
+                    className="tap-target inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line bg-canvas px-2.5 text-[0.8125rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink disabled:opacity-60"
                   >
                     {pdfBusy ? (
                       <Loader2 className="h-3 w-3 animate-spin text-accent" aria-hidden="true" />
@@ -830,8 +834,8 @@ export function CodeExplainer({
               />
             </div>
 
-            <div className="grid gap-2 xl:grid-cols-[1.25fr_1fr] xl:items-start">
-              <div className="min-w-0 space-y-2">
+            <div className="grid gap-3 xl:grid-cols-[1.25fr_1fr] xl:items-start">
+              <div className="min-w-0 space-y-3">
                 <Card>
                   <CardHeader
                     title="What this file is"
@@ -883,13 +887,13 @@ export function CodeExplainer({
                                     {symbol.qualified_name || symbol.name}
                                   </span>
                                   {symbol.signature ? (
-                                    <span className="mt-0.5 block truncate font-mono text-[0.75rem] text-faint">
+                                    <span className="mt-0.5 block truncate font-mono text-[0.8125rem] text-faint">
                                       {symbol.signature}
                                     </span>
                                   ) : null}
                                 </span>
                               </span>
-                              <span className="flex shrink-0 items-center gap-2 font-mono text-[0.75rem] text-faint">
+                              <span className="flex shrink-0 items-center gap-2 font-mono text-[0.8125rem] text-faint">
                                 {symbol.start_line}–{symbol.end_line}
                                 <ChevronRight className="h-3 w-3" aria-hidden="true" />
                               </span>
@@ -902,7 +906,7 @@ export function CodeExplainer({
                 </Card>
               </div>
 
-              <div className="min-w-0 space-y-2">
+              <div className="min-w-0 space-y-3">
                 <Card>
                   <CardHeader
                     title="Dependencies"
@@ -944,7 +948,7 @@ export function CodeExplainer({
                             onClick={() => setRefScope("symbol")}
                             aria-pressed={refScope === "symbol"}
                             className={cn(
-                              "tap-target rounded-[4px] px-1.5 py-0.5 font-mono text-[0.75rem] transition-colors",
+                              "tap-target rounded-[4px] px-1.5 py-0.5 font-mono text-[0.8125rem] transition-colors",
                               refScope === "symbol"
                                 ? "bg-raised text-accent"
                                 : "text-faint hover:text-muted",
@@ -957,7 +961,7 @@ export function CodeExplainer({
                             onClick={() => setRefScope("file")}
                             aria-pressed={refScope === "file"}
                             className={cn(
-                              "tap-target rounded-[4px] px-1.5 py-0.5 font-mono text-[0.75rem] transition-colors",
+                              "tap-target rounded-[4px] px-1.5 py-0.5 font-mono text-[0.8125rem] transition-colors",
                               refScope === "file"
                                 ? "bg-raised text-accent"
                                 : "text-faint hover:text-muted",
@@ -985,7 +989,7 @@ export function CodeExplainer({
                     </ul>
                   )}
                   {references.length > 24 ? (
-                    <p className="border-t border-line px-4 py-2 font-mono text-[0.75rem] text-faint">
+                    <p className="border-t border-line px-4 py-2 font-mono text-[0.8125rem] text-faint">
                       {references.length - 24} more edges not shown
                     </p>
                   ) : null}
@@ -1008,7 +1012,7 @@ export function CodeExplainer({
                       href={`/app/repositories/${repositoryID}/explorer?path=${encodeURIComponent(path)}${
                         focus ? `&line=${focus.start}` : ""
                       }`}
-                      className="text-[0.75rem] font-medium text-accent hover:underline"
+                      className="text-[0.8125rem] font-medium text-accent hover:underline"
                     >
                       Full file
                     </Link>
@@ -1035,8 +1039,8 @@ export function CodeExplainer({
               </Card>
             </div>
 
-            <div className="grid gap-2 xl:grid-cols-[1.25fr_1fr] xl:items-start">
-              <div className="min-w-0 space-y-2">
+            <div className="grid gap-3 xl:grid-cols-[1.25fr_1fr] xl:items-start">
+              <div className="min-w-0 space-y-3">
                 <Card>
                   <CardHeader
                     title="Review leads"
@@ -1083,7 +1087,7 @@ export function CodeExplainer({
                             <Badge tone={severityTone[finding.severity] ?? "neutral"}>{finding.severity}</Badge>
                           </div>
                           <p className="mt-1 text-[0.8125rem] leading-relaxed text-muted">{finding.description}</p>
-                          <p className="mt-1 font-mono text-[0.75rem] text-faint">
+                          <p className="mt-1 font-mono text-[0.8125rem] text-faint">
                             {finding.kind} · lines {finding.start_line}–{finding.end_line}
                           </p>
                         </li>
@@ -1093,7 +1097,7 @@ export function CodeExplainer({
                 ) : null}
               </div>
 
-              <div className="min-w-0 space-y-2">
+              <div className="min-w-0 space-y-3">
                 <Card>
                   <CardHeader
                     title="Evidence"
@@ -1109,8 +1113,8 @@ export function CodeExplainer({
                           onClick={() => focusRange(item.start_line, item.end_line)}
                           className="flex w-full items-center justify-between gap-3 px-4 py-2 text-left transition-colors hover:bg-raised/50"
                         >
-                          <span className="min-w-0 truncate font-mono text-[0.75rem] text-muted">{item.reason}</span>
-                          <span className="shrink-0 font-mono text-[0.75rem] text-faint">
+                          <span className="min-w-0 truncate font-mono text-[0.8125rem] text-muted">{item.reason}</span>
+                          <span className="shrink-0 font-mono text-[0.8125rem] text-faint">
                             {item.start_line}–{item.end_line}
                           </span>
                         </button>
@@ -1205,7 +1209,7 @@ function EdgeGroup({
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-[0.75rem] font-medium text-faint">
+        <p className="flex items-center gap-1.5 text-[0.8125rem] font-medium text-faint">
           {direction === "outgoing" ? (
             <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
           ) : (
@@ -1213,7 +1217,7 @@ function EdgeGroup({
           )}
           {label}
         </p>
-        <span className="tabular text-[0.75rem] text-faint">{edges.length}</span>
+        <span className="tabular text-[0.8125rem] text-faint">{edges.length}</span>
       </div>
       {edges.length === 0 ? (
         <p className="text-[0.8125rem] leading-relaxed text-faint">{empty}</p>
@@ -1224,19 +1228,19 @@ function EdgeGroup({
               <button
                 type="button"
                 onClick={() => onNavigate(edge.path)}
-                className="min-w-0 truncate font-mono text-[0.75rem] text-accent hover:underline"
+                className="min-w-0 truncate font-mono text-[0.8125rem] text-accent hover:underline"
                 title={edge.path}
               >
                 {edge.path}
               </button>
-              <span className="shrink-0 font-mono text-[0.75rem] text-faint">
+              <span className="shrink-0 font-mono text-[0.8125rem] text-faint">
                 {edge.relation.toLowerCase()}
                 {edge.line ? `:${edge.line}` : ""}
               </span>
             </li>
           ))}
           {edges.length > 10 ? (
-            <li className="font-mono text-[0.75rem] text-faint">+{edges.length - 10} more</li>
+            <li className="font-mono text-[0.8125rem] text-faint">+{edges.length - 10} more</li>
           ) : null}
         </ul>
       )}
@@ -1250,12 +1254,12 @@ function ReferenceRow({ call }: { call: CodeExplainCall }) {
   return (
     <li className="flex items-start justify-between gap-3 px-4 py-2">
       <div className="min-w-0">
-        <p className="flex min-w-0 items-center gap-1.5 font-mono text-[0.75rem] text-muted">
+        <p className="flex min-w-0 items-center gap-1.5 font-mono text-[0.8125rem] text-muted">
           <span className="truncate text-ink">{call.from_label || "unknown"}</span>
           <ChevronRight className="h-3 w-3 shrink-0 text-faint" aria-hidden="true" />
           <span className="truncate text-ink">{call.to_label || "unknown"}</span>
         </p>
-        <p className="mt-0.5 truncate font-mono text-[0.75rem] text-faint">
+        <p className="mt-0.5 truncate font-mono text-[0.8125rem] text-faint">
           {call.from_file_path} → {call.to_file_path}
         </p>
       </div>

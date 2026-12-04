@@ -13,7 +13,7 @@ export default async function NotificationsPage() {
 
   if (!result.data) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-3">
         <SectionHeading title="Notifications" />
         <ApiErrorNote error={result.error} retryHref="/app/notifications" />
       </div>
@@ -21,7 +21,7 @@ export default async function NotificationsPage() {
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Inbox"
         title="Notifications"
@@ -35,7 +35,7 @@ export default async function NotificationsPage() {
           initialUnread={result.data.unread ?? result.data.notifications.filter((entry) => !entry.read).length}
         />
 
-        <div className="space-y-2">
+        <div className="space-y-3">
           <Card>
             <CardHeader
               title="What generates a notification"

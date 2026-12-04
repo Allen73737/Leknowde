@@ -54,12 +54,12 @@ function Breadcrumbs({ pathname }: { pathname: string }) {
   return (
     <nav
       aria-label="Breadcrumb"
-      className="hidden min-w-0 items-center gap-0.5 text-[0.8125rem] text-faint sm:flex"
+      className="hidden min-w-0 items-center gap-1 text-[0.8125rem] text-faint sm:flex"
     >
       {crumbs.map((crumb, index) => {
         const isLast = index === crumbs.length - 1;
         return (
-          <span key={crumb.href} className="flex min-w-0 items-center gap-0.5">
+          <span key={crumb.href} className="flex min-w-0 items-center gap-1">
             {index > 0 ? (
               <ChevronRight className="h-3 w-3 shrink-0 text-line-strong" aria-hidden="true" />
             ) : null}
@@ -103,7 +103,7 @@ function NavLink({
       data-tip={label}
       data-tip-side="right"
       className={cn(
-        "rail-center tap-target group relative flex items-center justify-between gap-2 rounded-[6px] border px-2.5 py-[7px] text-[0.8125rem] font-medium transition-colors duration-150",
+        "rail-center tap-target group relative flex items-center justify-between gap-2 rounded-[6px] border px-2.5 py-2 text-[0.8125rem] font-medium transition-colors duration-150",
         active ? "text-ink" : "border-transparent text-muted hover:text-ink",
       )}
     >
@@ -204,7 +204,7 @@ function SidebarBody({
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-px bg-accent/25"
       />
-      <div className="rail-center relative flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
+      <div className="rail-center relative flex h-16 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
         <Link href="/app" aria-label="LeKnowde dashboard" className="focus-ring rounded-[6px]">
           <span className="rail-hide">
             <Logo size={24} />
@@ -244,14 +244,14 @@ function SidebarBody({
           title={orgLooksLikeEmail ? workspaceLabel : org}
           className="rail-center tap-target group flex items-center gap-2.5 rounded-[8px] border border-line bg-canvas/80 px-2.5 py-2 shadow-[inset_0_1px_0_rgb(255_255_255/0.03)] transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-card"
         >
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[6px] border border-accent/25 bg-accent/15 text-[0.75rem] font-semibold text-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[6px] border border-accent/25 bg-accent/15 text-[0.75rem] font-semibold text-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]">
             {initials(workspaceLabel)}
           </span>
           <span className="rail-hide min-w-0 flex-1">
-            <span className="block truncate text-[0.8125rem] font-medium leading-tight text-ink">
+            <span className="block truncate text-[0.8125rem] font-semibold leading-tight text-ink">
               {workspaceLabel}
             </span>
-            <span className="mt-0.5 block truncate text-[0.75rem] leading-tight text-faint">{workspaceMeta}</span>
+            <span className="mt-0.5 block truncate text-[0.75rem] leading-tight text-muted">{workspaceMeta}</span>
           </span>
           <ChevronsUpDown className="rail-hide h-3.5 w-3.5 shrink-0 text-faint transition-colors group-hover:text-muted" aria-hidden="true" />
         </Link>
@@ -315,7 +315,7 @@ function SidebarBody({
               <Link
                 href="/app/workspaces"
                 onClick={onNavigate}
-                className="flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-[5px] text-[0.75rem] text-faint transition-colors duration-150 hover:bg-raised/55 hover:text-ink"
+                className="flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-1.5 text-[0.75rem] text-faint transition-colors duration-150 hover:bg-raised/55 hover:text-ink"
               >
                 Manage workspaces
                 <ChevronRight className="h-3 w-3" aria-hidden="true" />
@@ -352,10 +352,10 @@ function SidebarBody({
           onClick={onOpenPalette}
           data-tip="Search  ⌘K"
           data-tip-side="right"
-          className="rail-center group flex w-full items-center gap-2 rounded-[6px] border border-line bg-canvas/80 px-2.5 py-1.5 text-left transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-card"
+          className="rail-center group flex w-full items-center gap-2 rounded-[6px] border border-line bg-canvas/80 px-2.5 py-2 text-left transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-card"
         >
-          <Command className="h-3.5 w-3.5 shrink-0 text-faint transition-colors group-hover:text-accent" aria-hidden="true" />
-          <span className="rail-hide min-w-0 flex-1 truncate text-[0.75rem] text-muted">Search everything</span>
+          <Command className="h-4 w-4 shrink-0 text-faint transition-colors group-hover:text-accent" aria-hidden="true" />
+          <span className="rail-hide min-w-0 flex-1 truncate text-[0.8125rem] text-muted">Search everything</span>
           <span className="rail-hide kbd">⌘K</span>
         </button>
         {onToggleRail ? (
@@ -563,7 +563,6 @@ export function AppShell({
       >
         Skip to content
       </a>
-      <div className="ambient" aria-hidden="true" />
       <Suspense fallback={null}>
         <RouteProgress />
       </Suspense>
@@ -586,7 +585,7 @@ export function AppShell({
         {mobileOpen ? (
           <div className="fixed inset-0 z-50 lg:hidden">
             <motion.div
-              className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
+              className="absolute inset-0 bg-black/65"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -627,10 +626,10 @@ export function AppShell({
         <header
           className={cn(
             "glass sticky top-0 z-30 border-b transition-[border-color,box-shadow] duration-300",
-            scrolled ? "border-line shadow-[0_10px_30px_-24px_rgb(0_0_0/0.6)]" : "border-line/50",
+            scrolled ? "border-line shadow-[0_10px_30px_-24px_rgb(0_0_0/0.6)]" : "border-line",
           )}
         >
-          <div className="mx-auto flex h-14 w-full max-w-[112rem] items-center gap-3 px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto flex h-16 w-full max-w-[112rem] items-center gap-3 px-4 sm:px-6 lg:px-8">
             <div className="flex min-w-0 items-center gap-2">
               <button
                 type="button"
@@ -656,10 +655,10 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
-                className="group flex h-8 w-full max-w-md items-center gap-2 rounded-[7px] border border-line bg-shell/70 px-2.5 text-left shadow-[inset_0_1px_0_rgb(255_255_255/0.03)] transition-[border-color,box-shadow,background-color] duration-200 hover:border-line-strong hover:bg-shell hover:shadow-card"
+                className="group flex h-9 w-full max-w-lg items-center gap-2.5 rounded-[7px] border border-line bg-shell/70 px-3 text-left shadow-[inset_0_1px_0_rgb(255_255_255/0.03)] transition-[border-color,box-shadow,background-color] duration-200 hover:border-line-strong hover:bg-shell hover:shadow-card"
               >
-                <Search className="h-3.5 w-3.5 shrink-0 text-faint transition-colors group-hover:text-accent" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-faint">
+                <Search className="h-4 w-4 shrink-0 text-faint transition-colors group-hover:text-accent" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-muted">
                   Search, jump or run a command
                 </span>
                 <span className="kbd">⌘K</span>
@@ -713,7 +712,7 @@ export function AppShell({
           </div>
         ) : null}
 
-        <main id="main" className="mx-auto w-full max-w-[112rem] px-4 py-3.5 sm:px-6 lg:px-8 lg:py-4">
+        <main id="main" className="mx-auto w-full max-w-[112rem] px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
           {children}
         </main>
       </div>

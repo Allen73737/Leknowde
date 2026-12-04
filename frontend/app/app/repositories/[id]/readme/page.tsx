@@ -24,7 +24,7 @@ export default async function ReadmePage({ params }: { params: Promise<{ id: str
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Document"
         title="README and About"

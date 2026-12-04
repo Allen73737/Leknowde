@@ -13,7 +13,7 @@ export default async function AuditPage() {
 
   if (!result.data) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-3">
         <SectionHeading title="Audit log" />
         <ApiErrorNote error={result.error} retryHref="/app/audit" />
       </div>
@@ -30,7 +30,7 @@ export default async function AuditPage() {
   const hashed = logs.filter((log) => Boolean(log.entry_hash)).length;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Governance"
         title="Audit log"
@@ -52,12 +52,12 @@ export default async function AuditPage() {
         ]}
       />
 
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-2 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="space-y-3">
         <div className="min-w-0">
           <AuditTable initial={logs} initialTotal={total} actions={actions} targetTypes={targetTypes} />
         </div>
 
-        <div className="space-y-2">
+        <div className="grid gap-3 md:grid-cols-2">
           <Card>
             <CardHeader
               title="Integrity and export"

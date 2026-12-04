@@ -67,7 +67,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
     .filter((segment) => segment.value > 0);
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <MetricBand
         items={[
           {

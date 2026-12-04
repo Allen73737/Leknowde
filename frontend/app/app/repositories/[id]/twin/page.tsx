@@ -49,7 +49,7 @@ export default async function TwinPage({ params }: { params: Promise<{ id: strin
   const repository = twin.repository;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Understand"
         title="Digital twin"
@@ -143,7 +143,7 @@ export default async function TwinPage({ params }: { params: Promise<{ id: strin
           )}
         </Card>
 
-        <div className="space-y-2">
+        <div className="space-y-3">
           <Card>
             <CardHeader
               title="What this twin can answer"

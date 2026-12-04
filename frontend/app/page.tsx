@@ -156,7 +156,7 @@ export default function LandingPage() {
                   <h1 className="mt-5 max-w-[15ch] font-display text-[2.75rem] font-semibold leading-[1] tracking-[-0.045em] text-ink sm:text-[3.75rem] xl:text-[4.25rem]">
                     Learn the Code.
                     <br />
-                    <span className="text-shine">Know the System.</span>
+                    <span className="text-accent">Know the System.</span>
                   </h1>
                 </StaggerItem>
                 <StaggerItem>

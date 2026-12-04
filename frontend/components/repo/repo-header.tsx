@@ -119,7 +119,7 @@ export function RepoHeader({
         <div className="min-w-0">
           <Link
             href="/app/repositories"
-            className="group inline-flex items-center gap-1.5 text-[0.75rem] text-faint transition-colors duration-150 hover:text-ink"
+            className="group inline-flex items-center gap-1.5 text-[0.8125rem] text-faint transition-colors duration-150 hover:text-ink"
           >
             <ArrowLeft
               className="h-3 w-3 transition-transform duration-150 group-hover:-translate-x-0.5"
@@ -127,7 +127,7 @@ export function RepoHeader({
             />
             Repositories
             <span className="text-faint" aria-hidden="true">/</span>
-            <span className="font-mono text-[0.75rem] text-muted">{repository.owner}</span>
+            <span className="font-mono text-[0.8125rem] text-muted">{repository.owner}</span>
           </Link>
 
           <div className="mt-2 flex items-start gap-3">
@@ -153,8 +153,8 @@ export function RepoHeader({
                 </p>
               ) : null}
 
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.75rem] text-muted">
-                <span className="inline-flex items-center gap-1 rounded-[4px] border border-line bg-shell px-1.5 py-0.5 font-mono text-[0.75rem] leading-none text-ink">
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.8125rem] text-muted">
+                <span className="inline-flex items-center gap-1 rounded-[4px] border border-line bg-shell px-2 py-1 font-mono text-[0.75rem] leading-none text-ink">
                   <GitBranch className="h-2.5 w-2.5 text-faint" aria-hidden="true" />
                   {repository.default_branch}
                 </span>

@@ -72,12 +72,12 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
         aria-haspopup="menu"
         className="tap-target flex items-center gap-2 rounded-[6px] border border-transparent px-1 py-0.5 text-left transition-colors hover:border-line hover:bg-raised"
       >
-        <span className="flex h-6 w-6 items-center justify-center">
-          <Avatar name={name} src={avatarUrl} size={24} />
+        <span className="flex h-7 w-7 items-center justify-center">
+          <Avatar name={name} src={avatarUrl} size={28} />
         </span>
         <span className="hidden min-w-0 sm:block">
-          <span className="block truncate text-[0.75rem] font-medium text-ink">{name}</span>
-          <span className="block truncate font-mono text-[0.75rem] text-faint">{email}</span>
+          <span className="block max-w-[11rem] truncate text-[0.8125rem] font-semibold text-ink">{name}</span>
+          <span className="block max-w-[11rem] truncate font-mono text-[0.75rem] text-faint">{email}</span>
         </span>
         <ChevronDown
           className={cn("h-3 w-3 text-faint transition-transform duration-200", open && "rotate-180")}
@@ -93,10 +93,10 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
           exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98 }}
           transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
           style={{ transformOrigin: "top right" }}
-          className="glass-strong edge-light absolute right-0 top-full z-50 mt-1.5 w-60 overflow-hidden rounded-[10px] border border-line-strong shadow-pop"
+          className="glass-strong edge-light absolute right-0 top-full z-50 mt-1.5 w-64 overflow-hidden rounded-[10px] border border-line-strong shadow-pop"
         >
           <div className="border-b border-line px-3.5 py-3">
-            <p className="truncate text-xs font-medium text-ink">{name}</p>
+            <p className="truncate text-[0.8125rem] font-semibold text-ink">{name}</p>
             <p className="mt-0.5 truncate font-mono text-[0.75rem] text-faint">{email}</p>
           </div>
           <div className="p-1.5">
@@ -105,7 +105,7 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
               role="menuitemcheckbox"
               aria-checked={density === "comfortable"}
               onClick={toggleDensity}
-              className="tap-target flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-xs text-muted hover:bg-raised hover:text-ink"
+              className="tap-target flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[0.8125rem] text-muted hover:bg-raised hover:text-ink"
             >
               <Rows3 className="h-3.5 w-3.5" aria-hidden="true" /> Comfortable rows
               {density === "comfortable" ? (
@@ -116,7 +116,7 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
               href="/app/settings"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-2 rounded px-2.5 py-2 text-xs text-muted hover:bg-raised hover:text-ink"
+              className="flex items-center gap-2 rounded px-2.5 py-2 text-[0.8125rem] text-muted hover:bg-raised hover:text-ink"
             >
               <Settings className="h-3.5 w-3.5" aria-hidden="true" /> Account settings
             </Link>
@@ -124,7 +124,7 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
               href="/app/settings#workspace"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-2 rounded px-2.5 py-2 text-xs text-muted hover:bg-raised hover:text-ink"
+              className="flex items-center gap-2 rounded px-2.5 py-2 text-[0.8125rem] text-muted hover:bg-raised hover:text-ink"
             >
               <UserRound className="h-3.5 w-3.5" aria-hidden="true" /> Workspace &amp; members
             </Link>
@@ -135,7 +135,7 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
                 setOpen(false);
                 window.dispatchEvent(new Event("lk-shortcuts"));
               }}
-              className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-xs text-muted hover:bg-raised hover:text-ink"
+              className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[0.8125rem] text-muted hover:bg-raised hover:text-ink"
             >
               <Keyboard className="h-3.5 w-3.5" aria-hidden="true" /> Keyboard shortcuts
               <kbd className="kbd ml-auto">?</kbd>
@@ -146,7 +146,7 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
               role="menuitem"
               onClick={logout}
               disabled={busy}
-              className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-xs text-danger hover:bg-danger/10 disabled:opacity-60"
+              className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[0.8125rem] text-danger hover:bg-danger/10 disabled:opacity-60"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> {busy ? "Signing out…" : "Sign out"}
             </button>

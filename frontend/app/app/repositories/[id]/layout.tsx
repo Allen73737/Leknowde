@@ -37,7 +37,7 @@ export default async function RepositoryLayout({
   const latestJob = jobs.data?.jobs[0] ?? bundle.data.jobs[0];
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <RepoHeader repository={repository} stats={stats} latestJob={latestJob} />
       {children}
     </div>

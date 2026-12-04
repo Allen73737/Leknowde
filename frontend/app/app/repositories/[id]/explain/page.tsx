@@ -37,7 +37,7 @@ export default async function ExplainPage({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Understand"
         title="Code explainer"

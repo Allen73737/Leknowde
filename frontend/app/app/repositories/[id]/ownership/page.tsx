@@ -45,7 +45,7 @@ export default async function OwnershipPage({
   const { authors, files, modules, hotspots, unowned_hotspots, codeowners, repo_bus_factor, top_author_share, total_touches, commits_with_file_evidence, total_stored_commits, limitations } = result.data;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Change intelligence"
         title="Ownership, hotspots and bus factor"
@@ -80,7 +80,7 @@ export default async function OwnershipPage({
                   </div>
                   <div className="text-right">
                     <p className="tabular text-[0.8125rem] text-ink">{author.touches}</p>
-                    <p className="text-[0.7rem] text-muted">{author.commits} commits</p>
+                    <p className="text-[0.75rem] text-muted">{author.commits} commits</p>
                   </div>
                 </div>
               ))
@@ -102,11 +102,11 @@ export default async function OwnershipPage({
                 <div key={hotspot.path} className="flex items-baseline justify-between gap-3 py-1">
                   <div className="min-w-0">
                     <p className="font-mono text-[0.8125rem] text-ink truncate">{hotspot.path}</p>
-                    <p className="text-[0.7rem] text-muted">{hotspot.reason}</p>
+                    <p className="text-[0.75rem] text-muted">{hotspot.reason}</p>
                   </div>
                   <div className="text-right">
                     <p className={`tabular text-[0.8125rem] text-ink ${busTone(hotspot.bus_factor)}`}>{hotspot.score}</p>
-                    <p className="text-[0.7rem] text-muted">bus {hotspot.bus_factor}</p>
+                    <p className="text-[0.75rem] text-muted">bus {hotspot.bus_factor}</p>
                   </div>
                 </div>
               ))
@@ -128,11 +128,11 @@ export default async function OwnershipPage({
                 <div key={rule.pattern} className="flex items-baseline justify-between gap-3 py-1">
                   <div className="min-w-0">
                     <p className="font-mono text-[0.8125rem] text-ink truncate">{rule.pattern}</p>
-                    <p className="text-[0.7rem] text-muted">{rule.handle} · {rule.owner}</p>
+                    <p className="text-[0.75rem] text-muted">{rule.handle} · {rule.owner}</p>
                   </div>
                   <div className="text-right">
                     <p className="tabular text-[0.8125rem] text-ink">{rule.touches}</p>
-                    <p className="text-[0.7rem] text-muted">{Math.round(rule.share * 100)}% share</p>
+                    <p className="text-[0.75rem] text-muted">{Math.round(rule.share * 100)}% share</p>
                   </div>
                 </div>
               ))

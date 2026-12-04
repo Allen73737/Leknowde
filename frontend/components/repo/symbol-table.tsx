@@ -172,7 +172,7 @@ export function SymbolTable({
             Exported only
           </label>
         </div>
-        <p className="font-mono text-[0.75rem] text-faint">
+        <p className="font-mono text-[0.8125rem] text-faint">
           {formatNumber(sorted.length)} match · {formatNumber(total)} indexed
           {total > symbols.length ? ` (first ${formatNumber(symbols.length)} loaded)` : ""}
         </p>
@@ -184,7 +184,7 @@ export function SymbolTable({
         <div className="max-h-[680px] overflow-auto">
           <table className="w-full border-collapse text-left text-[0.8125rem]">
             <thead>
-              <tr className="text-[0.75rem] uppercase tracking-[0.1em] text-faint">
+              <tr className="text-[0.8125rem] uppercase tracking-[0.1em] text-faint">
                 <SortHeader column="kind" label="Kind" />
                 <SortHeader column="name" label="Name" />
                 <SortHeader column="file" label="File" />
@@ -214,10 +214,10 @@ export function SymbolTable({
                       {symbol.qualified_name || symbol.name}
                     </p>
                     {symbol.signature ? (
-                      <p className="mt-0.5 truncate font-mono text-[0.75rem] text-faint">{symbol.signature}</p>
+                      <p className="mt-0.5 truncate font-mono text-[0.8125rem] text-faint">{symbol.signature}</p>
                     ) : null}
                     {symbol.doc_comment ? (
-                      <p className="mt-1 line-clamp-2 text-[0.75rem] leading-relaxed text-muted">
+                      <p className="mt-1 line-clamp-2 text-[0.8125rem] leading-relaxed text-muted">
                         {symbol.doc_comment}
                       </p>
                     ) : null}
@@ -225,26 +225,26 @@ export function SymbolTable({
                   <td className="max-w-xs px-3 py-2 align-top">
                     <Link
                       href={`/app/repositories/${repositoryID}/explorer?path=${encodeURIComponent(symbol.file_path)}&line=${symbol.start_line}`}
-                      className="row-link block truncate font-mono text-[0.75rem] text-accent hover:underline"
+                      className="row-link block truncate font-mono text-[0.8125rem] text-accent hover:underline"
                     >
                       {symbol.file_path}
                     </Link>
                   </td>
-                  <td className="tabular whitespace-nowrap px-3 py-2 text-right align-top font-mono text-[0.75rem] text-faint">
+                  <td className="tabular whitespace-nowrap px-3 py-2 text-right align-top font-mono text-[0.8125rem] text-faint">
                     {symbol.start_line}–{symbol.end_line}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 align-top">
                     {symbol.exported ? (
                       <Badge tone="accent">exported</Badge>
                     ) : (
-                      <span className="text-[0.75rem] text-faint">internal</span>
+                      <span className="text-[0.8125rem] text-faint">internal</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right align-top">
                     <Link
                       href={`/app/repositories/${repositoryID}/explain?path=${encodeURIComponent(symbol.file_path)}&symbol=${encodeURIComponent(symbol.qualified_name || symbol.name)}`}
                       title={`Explain ${symbol.name}`}
-                      className="tap-target inline-flex h-6 items-center gap-1 rounded-[4px] border border-line bg-canvas px-1.5 font-mono text-[0.75rem] text-faint transition-colors hover:border-line-strong hover:text-accent"
+                      className="tap-target inline-flex h-6 items-center gap-1 rounded-[4px] border border-line bg-canvas px-1.5 font-mono text-[0.8125rem] text-faint transition-colors hover:border-line-strong hover:text-accent"
                     >
                       <ScanSearch className="h-3 w-3" aria-hidden="true" />
                       explain
@@ -256,7 +256,7 @@ export function SymbolTable({
           </table>
           {sorted.length > visible ? (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2.5">
-              <p className="text-[0.75rem] text-faint">
+              <p className="text-[0.8125rem] text-faint">
                 Showing {formatNumber(visible)} of {formatNumber(sorted.length)} matching symbols.
                 {total > symbols.length
                   ? ` The server returned the first ${formatNumber(symbols.length)} of ${formatNumber(total)}; search in the code viewer for the rest.`
@@ -265,7 +265,7 @@ export function SymbolTable({
               <button
                 type="button"
                 onClick={() => setVisible((current) => current + 200)}
-                className="tap-target inline-flex h-7 items-center rounded-[5px] border border-line bg-canvas px-2.5 text-[0.75rem] font-medium text-ink transition-colors hover:border-line-strong"
+                className="tap-target inline-flex h-7 items-center rounded-[5px] border border-line bg-canvas px-2.5 text-[0.8125rem] font-medium text-ink transition-colors hover:border-line-strong"
               >
                 Show 200 more
               </button>

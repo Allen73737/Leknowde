@@ -54,7 +54,7 @@ export function CardHeader({
   return (
     <div
       className={cn(
-        "flex items-start justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-2.5",
+        "flex items-start justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-3",
         className,
       )}
     >
@@ -66,13 +66,15 @@ export function CardHeader({
         ) : null}
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <h2 className="truncate text-[0.9375rem] font-semibold tracking-[-0.015em] text-ink">
+            <h2 className="truncate text-[0.9375rem] font-semibold tracking-[-0.012em] text-ink">
               {title}
             </h2>
             {meta ? <div className="shrink-0">{meta}</div> : null}
           </div>
           {description ? (
-            <p className="mt-0.5 text-[0.8125rem] leading-relaxed text-muted">{description}</p>
+            <p className="mt-1 max-w-2xl text-pretty text-[0.8125rem] leading-relaxed text-muted">
+              {description}
+            </p>
           ) : null}
         </div>
       </div>
@@ -88,7 +90,7 @@ export function CardBody({
   children: ReactNode;
   className?: string;
 }) {
-  return <div className={cn("px-4 py-3", className)}>{children}</div>;
+  return <div className={cn("px-4 py-3.5", className)}>{children}</div>;
 }
 
 export function CardFooter({
@@ -99,7 +101,7 @@ export function CardFooter({
   className?: string;
 }) {
   return (
-    <div className={cn("border-t border-line px-4 py-2", className)}>{children}</div>
+    <div className={cn("border-t border-line px-4 py-2.5", className)}>{children}</div>
   );
 }
 
@@ -131,15 +133,15 @@ export function SectionHeading({
             <span aria-hidden="true" className="relative flex h-1.5 w-1.5">
               <span className="live-dot h-1.5 w-1.5 bg-accent" />
             </span>
-            <span aria-hidden="true" className="h-px w-5 bg-gradient-to-r from-accent to-transparent" />
+            <span aria-hidden="true" className="h-px w-5 bg-accent/50" />
             {eyebrow}
           </p>
         ) : null}
-        <h1 className="font-display text-[1.75rem] font-semibold leading-[1.08] tracking-[-0.04em] text-ink text-balance sm:text-[2.125rem]">
+        <h1 className="font-display text-[1.75rem] font-semibold leading-[1.14] tracking-[-0.02em] text-ink text-balance sm:text-[2.25rem]">
           {title}
         </h1>
         {description ? (
-          <p className="mt-2 max-w-3xl text-[0.9375rem] leading-relaxed text-muted">{description}</p>
+          <p className="mt-2 max-w-3xl text-pretty text-[0.9375rem] leading-relaxed text-muted">{description}</p>
         ) : null}
         {meta && meta.length > 0 ? (
           <dl className="mt-3.5 flex flex-wrap items-center gap-1.5">
@@ -149,7 +151,7 @@ export function SectionHeading({
                 className="flex min-w-0 items-baseline gap-1.5 rounded-[5px] border border-line/70 bg-shell/60 px-2 py-1"
               >
                 <dt className="meta-label">{item.label}</dt>
-                <dd className="tabular truncate font-mono text-[0.75rem] text-ink">{item.value}</dd>
+                <dd className="tabular truncate font-mono text-[0.8125rem] text-ink">{item.value}</dd>
               </div>
             ))}
           </dl>
@@ -187,9 +189,9 @@ export function EmptyState({
           <span aria-hidden="true" className="absolute -inset-[11px] rounded-[16px] border border-dashed border-line/30" />
         </div>
       ) : null}
-      <h3 className="font-display text-[0.9375rem] font-semibold tracking-[-0.01em] text-ink">{title}</h3>
+      <h3 className="font-display text-[1rem] font-semibold tracking-[-0.01em] text-ink">{title}</h3>
       {description ? (
-        <p className="mt-1.5 max-w-md text-[0.875rem] leading-relaxed text-muted">{description}</p>
+        <p className="mt-1.5 max-w-md text-[0.9375rem] leading-relaxed text-muted">{description}</p>
       ) : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
@@ -220,7 +222,7 @@ export function Stat({
   return (
     <div
       className={cn(
-        "min-w-0 rounded-card border border-line bg-surface px-4 py-3.5 shadow-card hover:border-line-strong",
+        "min-w-0 rounded-card border border-line bg-surface px-4 py-4 shadow-card hover:border-line-strong",
         className,
       )}
     >
@@ -234,7 +236,7 @@ export function Stat({
       >
         <Figure value={value} />
       </p>
-      {hint ? <p className="mt-1.5 text-[0.75rem] leading-snug text-faint">{hint}</p> : null}
+      {hint ? <p className="mt-2 text-[0.75rem] leading-snug text-muted">{hint}</p> : null}
     </div>
   );
 }
@@ -268,7 +270,7 @@ export function MetricBand({
                 ? "text-success"
                 : "text-ink";
         return (
-          <div key={item.label} className="group/metric min-w-0 bg-surface px-4 py-3.5">
+          <div key={item.label} className="group/metric min-w-0 bg-surface px-4 py-4">
             <span
               aria-hidden="true"
               className={cn(
@@ -289,7 +291,7 @@ export function MetricBand({
               <Figure value={item.value} />
             </p>
             {item.hint ? (
-              <p className="mt-1.5 text-[0.75rem] leading-snug text-faint">{item.hint}</p>
+              <p className="mt-2 text-[0.75rem] leading-snug text-muted">{item.hint}</p>
             ) : null}
           </div>
         );

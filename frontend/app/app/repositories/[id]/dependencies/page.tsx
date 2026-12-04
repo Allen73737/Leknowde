@@ -40,7 +40,7 @@ export default async function DependenciesPage({ params }: { params: Promise<{ i
   const moduleList = [...modules].sort((a, b) => b.count - a.count);
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Structure"
         title="Dependencies"

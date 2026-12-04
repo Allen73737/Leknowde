@@ -21,7 +21,7 @@ export default async function ImpactPage({ params }: { params: Promise<{ id: str
   const reports = await safeGet<ImpactListResponse>(`/repositories/${id}/impact`);
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Analyze"
         title="Change impact"

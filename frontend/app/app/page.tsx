@@ -79,7 +79,7 @@ export default async function DashboardPage() {
   const overview = overviewResult?.data;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Control room"
         title={<Greeting name={firstName} />}
@@ -252,7 +252,7 @@ export default async function DashboardPage() {
             </Card>
           )}
 
-          <div className="stagger grid gap-2 lg:grid-cols-3">
+          <div className="stagger grid gap-3 lg:grid-cols-3">
             <CompactWorkspaces workspaces={workspaces} />
             <ActivityCard notifications={dashboard.notifications} />
             <RuntimeCard meta={meta} aiOnline={aiOnline} />
@@ -293,7 +293,7 @@ function RepositoryBrief({
   return (
     <Card className="overflow-hidden">
       <div className="grid lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,0.95fr)]">
-        <div className="min-w-0 px-4 py-3">
+        <div className="min-w-0 px-5 py-4">
           <div className="flex items-center justify-between gap-3">
             <p className="meta-label flex items-center gap-2">
               <span aria-hidden="true" className="tick" />
@@ -337,10 +337,10 @@ function RepositoryBrief({
             </div>
           </div>
 
-          <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-[7px] border border-line bg-line sm:grid-cols-4">
+          <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-[7px] border border-line bg-line">
             {facts.map((fact) => (
-              <div key={fact.label} className="bg-surface px-3 py-2.5">
-                <dt className="truncate text-[0.75rem] uppercase tracking-[0.1em] text-faint">{fact.label}</dt>
+              <div key={fact.label} className="bg-surface px-3.5 py-3">
+                <dt className="text-[0.75rem] uppercase tracking-[0.1em] text-faint">{fact.label}</dt>
                 <dd className="tabular mt-1 font-display text-[1.125rem] font-semibold leading-none tracking-[-0.02em] text-ink">
                   {fact.value}
                 </dd>
@@ -376,7 +376,7 @@ function RepositoryBrief({
           </div>
         </div>
 
-        <div className="min-w-0 border-t border-line px-4 py-3 lg:border-l lg:border-t-0">
+        <div className="min-w-0 border-t border-line px-5 py-4 lg:border-l lg:border-t-0">
           <div className="flex items-baseline justify-between gap-3">
             <p className="meta-label">Composition</p>
             <span className="font-mono text-[0.75rem] text-faint">
@@ -428,7 +428,7 @@ function RepositoryBrief({
           </div>
         </div>
 
-        <div className="min-w-0 border-t border-line px-4 py-3 lg:border-l lg:border-t-0">
+        <div className="min-w-0 border-t border-line px-5 py-4 lg:border-l lg:border-t-0">
           <p className="meta-label flex items-center gap-1.5">
             <GitCommitHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             Recent commits
@@ -440,7 +440,7 @@ function RepositoryBrief({
           ) : (
             <ul className="mt-2 divide-y divide-line/70">
               {commits.slice(0, 3).map((commit) => (
-                <li key={commit.sha} className="py-2">
+                <li key={commit.sha} className="py-2.5">
                   <div className="flex items-baseline gap-2">
                     <span className="shrink-0 font-mono text-[0.75rem] text-faint">
                       {commit.sha.slice(0, 7)}
@@ -456,7 +456,7 @@ function RepositoryBrief({
             </ul>
           )}
 
-          <dl className="mt-3 space-y-1.5 border-t border-line pt-3 text-[0.75rem]">
+          <dl className="mt-3 space-y-2 border-t border-line pt-3 text-[0.8125rem]">
             <div className="flex items-center justify-between gap-3">
               <dt className="text-faint">Provider</dt>
               <dd className="font-mono text-muted">{repository.provider}</dd>
@@ -477,7 +477,7 @@ function RepositoryBrief({
       </div>
 
       {secondary.length > 0 ? (
-        <div className="border-t border-line bg-shell/50 px-5 py-2.5">
+        <div className="border-t border-line bg-shell/50 px-5 py-3">
           <p className="meta-label">Also in this workspace</p>
           <ul className="mt-1.5 divide-y divide-line/70">
             {secondary.map((repo) => (

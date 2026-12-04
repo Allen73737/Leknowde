@@ -50,7 +50,7 @@ export default async function ContractsPage({
   const crossRepo = (links ?? []).filter((l) => l.cross_repository);
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <SectionHeading
         eyebrow="Change intelligence"
         title="API contracts"

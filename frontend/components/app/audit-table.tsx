@@ -360,7 +360,7 @@ export function AuditTable({
           </Select>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-          <label className="flex-1 text-[0.75rem] text-faint">
+          <label className="flex-1 text-[0.8125rem] text-faint">
             Actor
             <Input
               value={filters.actor}
@@ -369,7 +369,7 @@ export function AuditTable({
               className="mt-1 h-9 font-mono text-[0.8125rem]"
             />
           </label>
-          <label className="text-[0.75rem] text-faint">
+          <label className="text-[0.8125rem] text-faint">
             From
             <Input
               type="date"
@@ -378,7 +378,7 @@ export function AuditTable({
               className="mt-1 h-9 text-[0.8125rem]"
             />
           </label>
-          <label className="text-[0.75rem] text-faint">
+          <label className="text-[0.8125rem] text-faint">
             To
             <Input
               type="date"
@@ -415,7 +415,7 @@ export function AuditTable({
             </Button>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2 font-mono text-[0.75rem] text-faint">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-2 font-mono text-[0.8125rem] text-faint">
           <span className="tabular">
             {logs.length} loaded · {total} matching
           </span>
@@ -473,7 +473,7 @@ export function AuditTable({
       ) : (
         <div className="overflow-hidden rounded-card border border-line bg-surface">
           <div className="max-h-[70vh] overflow-auto">
-            <table className="ledger min-w-[760px]">
+            <table className="ledger w-full min-w-[760px]">
               <thead>
                 <tr>
                   <th scope="col" className="w-8 px-2 text-center">
@@ -507,7 +507,7 @@ export function AuditTable({
                             )}
                           </button>
                         </td>
-                        <td className="whitespace-nowrap font-mono text-[0.75rem] text-muted">
+                        <td className="whitespace-nowrap font-mono text-[0.8125rem] text-muted">
                           <Timestamp iso={log.created_at} mode="absolute" className="block" />
                           <span className="mt-0.5 block text-faint">
                             <Timestamp iso={log.created_at} mode="relative" /> · {log.ip || "no IP"}
@@ -516,14 +516,14 @@ export function AuditTable({
                         <td className="whitespace-nowrap">
                           <Badge tone={actionTone(log.action)}>{log.action}</Badge>
                         </td>
-                        <td className="max-w-[9rem] truncate text-[0.8125rem] text-ink" title={log.actor_email || "system"}>
+                        <td className="max-w-[12rem] truncate text-[0.8125rem] text-ink" title={log.actor_email || "system"}>
                           {log.actor_email || "system"}
                         </td>
-                        <td className="max-w-[10rem]">
-                          <span className="block truncate text-[0.75rem] text-muted">{log.target_type || "unknown"}</span>
+                        <td className="max-w-[18rem]">
+                          <span className="block truncate text-[0.8125rem] text-muted">{log.target_type || "unknown"}</span>
                           {log.target_id ? (
                             <span className="mt-0.5 flex items-center gap-1">
-                              <span className="min-w-0 truncate font-mono text-[0.75rem] text-faint" title={log.target_id}>
+                              <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem] text-faint" title={log.target_id}>
                                 {log.target_id}
                               </span>
                               <button
@@ -543,7 +543,7 @@ export function AuditTable({
                           <td colSpan={5} className="px-4 py-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <p className="meta-label">Recorded metadata</p>
-                              <div className="flex flex-wrap items-center gap-2 font-mono text-[0.75rem] text-faint">
+                              <div className="flex flex-wrap items-center gap-2 font-mono text-[0.8125rem] text-faint">
                                 <button
                                   type="button"
                                   onClick={() => void copy(JSON.stringify(log, null, 2))}
@@ -579,30 +579,30 @@ export function AuditTable({
                               </div>
                               <div className="min-w-0">
                                 <dt className="meta-label">Client IP</dt>
-                                <dd className="font-mono text-[0.75rem] text-muted">{log.ip || "not recorded"}</dd>
+                                <dd className="font-mono text-[0.8125rem] text-muted">{log.ip || "not recorded"}</dd>
                               </div>
                               <div className="min-w-0">
                                 <dt className="meta-label">Target</dt>
-                                <dd className="truncate font-mono text-[0.75rem] text-muted" title={log.target_id}>
+                                <dd className="truncate font-mono text-[0.8125rem] text-muted" title={log.target_id}>
                                   {log.target_type || "unknown"}
                                   {log.target_id ? `: ${log.target_id}` : ""}
                                 </dd>
                               </div>
                               <div className="min-w-0">
                                 <dt className="meta-label">Recorded</dt>
-                                <dd className="font-mono text-[0.75rem] text-muted">{formatDateTime(log.created_at)}</dd>
+                                <dd className="font-mono text-[0.8125rem] text-muted">{formatDateTime(log.created_at)}</dd>
                               </div>
                             </dl>
                             {metadata === "—" ? (
                               <p className="mt-1.5 text-[0.8125rem] text-faint">No metadata was attached to this event.</p>
                             ) : (
-                              <pre className="mt-1.5 max-h-56 max-w-3xl overflow-auto rounded-[6px] border border-line bg-surface p-2.5 font-mono text-[0.75rem] leading-relaxed text-muted">
+                              <pre className="mt-1.5 max-h-56 max-w-3xl overflow-auto rounded-[6px] border border-line bg-surface p-2.5 font-mono text-[0.8125rem] leading-relaxed text-muted">
                                 {metadata}
                               </pre>
                             )}
                             <div className="mt-2 flex flex-wrap items-center gap-2">
                               <span className="meta-label">Chain hash</span>
-                              <span className="min-w-0 break-all font-mono text-[0.75rem] text-faint">
+                              <span className="min-w-0 break-all font-mono text-[0.8125rem] text-faint">
                                 {log.entry_hash || "legacy row — written before hash chaining"}
                               </span>
                             </div>
