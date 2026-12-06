@@ -112,6 +112,40 @@ type PinnedExplanation struct {
 	Stale          bool   `json:"stale"`
 }
 
+// RepositoryPolicy is a saved fitness policy. Config is the canonical JSON
+// document shared with the `leknowde check` CLI; handlers expose it as an
+// object rather than an escaped string.
+type RepositoryPolicy struct {
+	ID             string `json:"id"`
+	OrganizationID string `json:"-"`
+	RepositoryID   string `json:"repository_id"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	Config         string `json:"-"`
+	CreatedBy      string `json:"created_by"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
+}
+
+// PolicyRun stores one deterministic evaluation. Result is the complete
+// check.Result document so a past verdict can be reopened unchanged.
+type PolicyRun struct {
+	ID             string `json:"id"`
+	OrganizationID string `json:"-"`
+	RepositoryID   string `json:"repository_id"`
+	PolicyID       string `json:"policy_id"`
+	Branch         string `json:"branch"`
+	CommitSHA      string `json:"commit_sha"`
+	Verdict        string `json:"verdict"`
+	Passed         bool   `json:"passed"`
+	HealthScore    int    `json:"health_score"`
+	HealthGrade    string `json:"health_grade"`
+	Violations     int    `json:"violations"`
+	Result         string `json:"-"`
+	CreatedBy      string `json:"created_by"`
+	CreatedAt      string `json:"created_at"`
+}
+
 type TreeNode struct {
 	Path     string     `json:"path"`
 	Name     string     `json:"name"`

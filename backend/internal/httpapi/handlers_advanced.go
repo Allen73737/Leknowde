@@ -8,7 +8,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/leknowde/platform/backend/internal/analysis"
-	"github.com/leknowde/platform/backend/internal/check"
 	"github.com/leknowde/platform/backend/internal/contracts"
 	"github.com/leknowde/platform/backend/internal/store"
 )
@@ -304,84 +303,6 @@ func (s *Server) handleWorkspaceContracts(c *gin.Context) {
 }
 
 // ---------------------------------------------------------------------------
-// Deterministic CI gate exposed through the API
+// Workspace contracts
 // ---------------------------------------------------------------------------
 
-type checkRule struct {
-	Name string `json:"name" binding:"required"`
-	Value string `json:"value" binding:"required"`
-}
-
-func (s *Server) handleCheck(c *gin.Context) {
-	repo, okRepo := s.requireRepository(c)
-	if !okRepo {
-		return
-	}
-	ctx := c.Request.Context()
-	branch := branchOrDefault(c, repo)
-	var req struct {
-		Policy         []checkRule `json:"policy"`
-		FailOn         string      `json:"fail_on"`
-		MinHealth      *int        `json:"min_health"`
-		MaxCycles      *int        `json:"max_cycles"`
-		MinBusFactor   *int        `json:"min_bus_factor"`
-		RequireDocCurrent *bool     `json:"require_doc_current"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		fail(c, http.StatusBadRequest, "invalid_request", "A policy body is required.")
-		return
-	}
-	cfg := check.DefaultConfig()
-	for _, rule := range req.Policy {
-		switch rule.Name {
-		case "fail_on":
-			cfg.FailOn = rule.Value
-		case "min_health":
-			if n, err := parseInt(rule.Value); err == nil {
-				cfg.MinHealth = n
-			}
-		case "max_cycles":
-			if n, err := parseInt(rule.Value); err == nil {
-				cfg.MaxCycles = n
-			}
-		case "min_bus_factor":
-			if n, err := parseInt(rule.Value); err == nil {
-				cfg.MinBusFactor = n
-			}
-		case "require_doc_current":
-			cfg.RequireDocCurrent = rule.Value == "true"
-		}
-	}
-	if req.FailOn != "" {
-		cfg.FailOn = req.FailOn
-	}
-	if req.MinHealth != nil {
-		cfg.MinHealth = *req.MinHealth
-	}
-	if req.MaxCycles != nil {
-		cfg.MaxCycles = *req.MaxCycles
-	}
-	if req.MinBusFactor != nil {
-		cfg.MinBusFactor = *req.MinBusFactor
-	}
-	if req.RequireDocCurrent != nil {
-		cfg.RequireDocCurrent = *req.RequireDocCurrent
-	}
-	result, err := check.Evaluate(ctx, s.store, repo, branch, cfg)
-	if err != nil {
-		fail(c, http.StatusInternalServerError, "check_failed", "Check failed: "+err.Error())
-		return
-	}
-	s.audit(c, "check.run", "repository", repo.ID, fmt.Sprintf(`{"verdict":%q,"violations":%d}`, result.Verdict, len(result.Violations)))
-	status := http.StatusOK
-	if !result.Passed {
-		status = http.StatusUnprocessableEntity
-	}
-	c.JSON(status, result)
-}
-
-func parseInt(s string) (int, error) {
-	var n int
-	_, err := fmt.Sscanf(s, "%d", &n)
-	return n, err
-}

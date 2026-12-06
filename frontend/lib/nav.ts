@@ -17,6 +17,7 @@ import {
   Radar,
   ScanSearch,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Terminal,
   Workflow,
@@ -130,6 +131,12 @@ const pullRequests: RepoNavItem = {
   icon: GitPullRequest,
   description: "Review intelligence and PR risk",
 };
+const guardrails: RepoNavItem = {
+  label: "Guardrails",
+  segment: "guardrails",
+  icon: ShieldAlert,
+  description: "Policy-as-code gates and run history",
+};
 const documentation: RepoNavItem = {
   label: "Documentation",
   segment: "documentation",
@@ -149,7 +156,7 @@ export const repoNavPrimary: RepoNavItem[] = [overview, explorer, architecture, 
 /** Everything else, grouped so the tab strip stays readable. */
 export const repoNavGroups: RepoNavGroup[] = [
   { label: "Understand", items: [explain, symbols, dependencies, assistant, onboarding, twin] },
-  { label: "Change intelligence", items: [contracts, snapshots, ownership, testSelect, pullRequests] },
+  { label: "Change intelligence", items: [contracts, snapshots, ownership, testSelect, pullRequests, guardrails] },
   { label: "Document", items: [documentation, readme] },
 ];
 

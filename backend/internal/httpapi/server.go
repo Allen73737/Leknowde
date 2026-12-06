@@ -139,6 +139,14 @@ func (s *Server) Router() http.Handler {
 
 		repos.GET("/:id/pull-requests", s.handlePullRequests)
 		repos.POST("/:id/pull-requests/:number/analyze", s.handleAnalyzePR)
+		repos.GET("/:id/policies", s.handleListPolicies)
+		repos.POST("/:id/policies", s.handleSavePolicy)
+		repos.GET("/:id/policies/:policyID", s.handleGetPolicy)
+		repos.DELETE("/:id/policies/:policyID", s.handleDeletePolicy)
+		repos.POST("/:id/policies/:policyID/run", s.handleRunPolicy)
+		repos.GET("/:id/policies/:policyID/runs", s.handleListPolicyRuns)
+		repos.GET("/:id/policies/:policyID/runs/:runID", s.handleGetPolicyRun)
+		repos.POST("/:id/check", s.handleCheck)
 
 		v1.GET("/workspaces/:id/contracts", s.handleWorkspaceContracts)
 

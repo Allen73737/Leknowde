@@ -1298,3 +1298,81 @@ export interface CheckResult {
   generated_at: string;
   limitations: string[];
 }
+
+// ---------------------------------------------------------------------------
+// Guardrails
+// ---------------------------------------------------------------------------
+
+export interface ForbiddenDependency {
+  from: string;
+  to: string;
+  reason: string;
+}
+
+export interface PolicyConfig {
+  fail_on: string;
+  min_health: number;
+  max_cycles: number;
+  max_findings: Record<string, number>;
+  max_module_fanout: number;
+  forbidden_dependencies: ForbiddenDependency[];
+  require_doc_current: boolean;
+  min_bus_factor: number;
+  ignore_paths: string[];
+}
+
+export interface PolicyRunSummary {
+  id: string;
+  repository_id: string;
+  policy_id: string;
+  branch: string;
+  commit_sha: string;
+  verdict: string;
+  passed: boolean;
+  health_score: number;
+  health_grade: string;
+  violations: number;
+  created_by: string;
+  created_at: string;
+}
+
+export interface PolicyRun extends PolicyRunSummary {
+  result: CheckResult;
+}
+
+export interface RepositoryPolicy {
+  id: string;
+  repository_id: string;
+  name: string;
+  description: string;
+  config: PolicyConfig;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  latest_run?: PolicyRunSummary | null;
+  run_count: number;
+}
+
+export interface PoliciesResponse {
+  repository: Repository;
+  branch: string;
+  policies: RepositoryPolicy[];
+}
+
+export interface SavePolicyResponse {
+  policy: RepositoryPolicy;
+}
+
+export interface RunPolicyResponse {
+  policy: RepositoryPolicy;
+  run: PolicyRun;
+}
+
+export interface PolicyRunsResponse {
+  policy: RepositoryPolicy;
+  runs: PolicyRunSummary[];
+}
+
+export interface PolicyRunResponse {
+  run: PolicyRun;
+}

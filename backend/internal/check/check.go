@@ -41,31 +41,41 @@ func DefaultConfig() Config {
 }
 
 type fileConfig struct {
-	FailOn                *string                `json:"fail_on"`
-	MinHealth             *int                   `json:"min_health"`
-	MaxCycles             *int                   `json:"max_cycles"`
-	MaxFindings           map[string]int         `json:"max_findings"`
-	MaxModuleFanout       *int                   `json:"max_module_fanout"`
-	ForbiddenDependencies []ForbiddenDependency  `json:"forbidden_dependencies"`
-	RequireDocCurrent     *bool                  `json:"require_doc_current"`
-	MinBusFactor          *int                   `json:"min_bus_factor"`
-	IgnorePaths           []string               `json:"ignore_paths"`
+	FailOn                *string               `json:"fail_on"`
+	MinHealth             *int                  `json:"min_health"`
+	MaxCycles             *int                  `json:"max_cycles"`
+	MaxFindings           map[string]int        `json:"max_findings"`
+	MaxModuleFanout       *int                  `json:"max_module_fanout"`
+	ForbiddenDependencies []ForbiddenDependency `json:"forbidden_dependencies"`
+	RequireDocCurrent     *bool                 `json:"require_doc_current"`
+	MinBusFactor          *int                  `json:"min_bus_factor"`
+	IgnorePaths           []string              `json:"ignore_paths"`
 }
 
 // LoadConfig reads a JSON policy file. Missing fields inherit the safe
 // defaults, so a small policy file does not need to repeat every threshold.
 func LoadConfig(path string) (Config, error) {
-	cfg := DefaultConfig()
 	if strings.TrimSpace(path) == "" {
-		return cfg, nil
+		return DefaultConfig(), nil
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return cfg, err
+		return DefaultConfig(), err
 	}
+	cfg, err := ParseConfig(raw)
+	if err != nil {
+		return cfg, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+// ParseConfig decodes a policy document over the safe defaults. It is shared
+// by the CLI and the HTTP API so both accept the same file.
+func ParseConfig(raw []byte) (Config, error) {
+	cfg := DefaultConfig()
 	var fc fileConfig
 	if err := json.Unmarshal(raw, &fc); err != nil {
-		return cfg, fmt.Errorf("parse %s: %w", path, err)
+		return cfg, err
 	}
 	if fc.FailOn != nil {
 		cfg.FailOn = *fc.FailOn
@@ -104,16 +114,16 @@ type Violation struct {
 }
 
 type Result struct {
-	Repository  models.Repository     `json:"repository"`
-	Branch      string                `json:"branch"`
-	Verdict     string                `json:"verdict"`
-	Passed      bool                  `json:"passed"`
+	Repository  models.Repository      `json:"repository"`
+	Branch      string                 `json:"branch"`
+	Verdict     string                 `json:"verdict"`
+	Passed      bool                   `json:"passed"`
 	Health      analysis.HealthSummary `json:"health"`
-	Violations  []Violation           `json:"violations"`
-	Counts      map[string]int        `json:"counts"`
-	Policy      Config                `json:"policy"`
-	GeneratedAt string                `json:"generated_at"`
-	Limitations []string              `json:"limitations"`
+	Violations  []Violation            `json:"violations"`
+	Counts      map[string]int         `json:"counts"`
+	Policy      Config                 `json:"policy"`
+	GeneratedAt string                 `json:"generated_at"`
+	Limitations []string               `json:"limitations"`
 }
 
 // Evaluate runs every configured rule against the indexed repository.

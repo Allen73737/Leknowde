@@ -7,6 +7,7 @@ import {
   GitCommitHorizontal,
   Info,
   Server,
+  ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 
@@ -16,9 +17,14 @@ import { Card, CardHeader, MetricBand } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { SignalSpine, type SignalTone } from "@/components/ui/signal";
 import { getRepositoryBundle } from "@/lib/app-data";
-import { formatDate, formatDateTime, formatNumber, languageColor } from "@/lib/format";
+import { formatDate, formatDateTime, formatNumber, languageColor, relativeTime } from "@/lib/format";
 import { safeGet } from "@/lib/server-api";
-import type { DependenciesResponse, HealthResponse, OverviewResponse } from "@/lib/types";
+import type {
+  DependenciesResponse,
+  HealthResponse,
+  OverviewResponse,
+  PoliciesResponse,
+} from "@/lib/types";
 
 export const metadata = { title: "Overview" };
 
@@ -32,11 +38,12 @@ const severityTones: Record<string, SignalTone> = {
 
 export default async function RepositoryOverviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [bundle, overview, health, dependencies] = await Promise.all([
+  const [bundle, overview, health, dependencies, policies] = await Promise.all([
     getRepositoryBundle(id),
     safeGet<OverviewResponse>(`/repositories/${id}/overview`),
     safeGet<HealthResponse>(`/repositories/${id}/health`),
     safeGet<DependenciesResponse>(`/repositories/${id}/dependencies`),
+    safeGet<PoliciesResponse>(`/repositories/${id}/policies`),
   ]);
 
   if (!bundle.data) {
@@ -55,6 +62,7 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
   const languages = Object.entries(stats.languages ?? {}).sort((a, b) => b[1] - a[1]);
   const maxLanguage = Math.max(1, ...languages.map(([, count]) => count));
   const summary = health.data?.summary;
+  const guardrails = policies.data?.policies ?? [];
   const scoreTone =
     summary && summary.score < 60 ? "text-danger" : summary && summary.score < 80 ? "text-warning" : "text-success";
   const fanIn = (dependencies.data?.summary.top_files ?? []).filter((file) => file.in_degree > 0).slice(0, 4);
@@ -249,6 +257,67 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
           </p>
         </Card>
       </div>
+
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Guardrails"
+          description="Policy-as-code gates evaluated against the indexed snapshot. Deterministic; they check stored analysis, not runtime behaviour."
+          icon={<ShieldAlert className="h-4 w-4" aria-hidden="true" />}
+          action={
+            <Link
+              href={`/app/repositories/${id}/guardrails`}
+              className="inline-flex items-center gap-1 text-[0.8125rem] font-semibold text-accent transition-colors hover:text-ink"
+            >
+              Open guardrails
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          }
+        />
+        {guardrails.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+            <p className="max-w-xl text-[0.8125rem] leading-relaxed text-muted">
+              No guardrail yet. Define a health floor and gates once, then run them here or in CI with
+              <span className="mx-1 font-mono text-[0.75rem] text-ink">leknowde check --policy</span>.
+            </p>
+            <Link
+              href={`/app/repositories/${id}/guardrails`}
+              className="inline-flex items-center gap-1 text-[0.8125rem] font-semibold text-accent transition-colors hover:text-ink"
+            >
+              Create the first guardrail
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        ) : (
+          <ul className="divide-y divide-line">
+            {guardrails.slice(0, 4).map((policy) => (
+              <li
+                key={policy.id}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 transition-colors hover:bg-raised/30"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[0.875rem] font-medium text-ink">{policy.name}</p>
+                  <p className="truncate text-[0.75rem] text-faint">
+                    fail on {policy.config.fail_on} · health ≥ {policy.config.min_health} ·{" "}
+                    {policy.run_count} {policy.run_count === 1 ? "run" : "runs"}
+                  </p>
+                </div>
+                {policy.latest_run ? (
+                  <div className="flex items-center gap-2.5">
+                    <Badge tone={policy.latest_run.passed ? "success" : "danger"}>
+                      {policy.latest_run.passed ? "pass" : "fail"}
+                    </Badge>
+                    <span className="tabular shrink-0 font-mono text-[0.75rem] text-faint">
+                      {policy.latest_run.health_score}/100 · {relativeTime(policy.latest_run.created_at)}
+                    </span>
+                  </div>
+                ) : (
+                  <Badge tone="neutral">no runs</Badge>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
 
       <Card className="overflow-hidden">
         <CardHeader
