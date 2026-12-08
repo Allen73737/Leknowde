@@ -82,7 +82,7 @@ export function RepositoryBrowser({
         <div className="flex flex-col gap-3 px-3.5 py-2.5 lg:flex-row lg:items-center lg:justify-between">
           <div
             className="flex flex-wrap items-center gap-0.5"
-            role="tablist"
+            role="group"
             aria-label="Filter repositories"
           >
             {(
@@ -98,8 +98,7 @@ export function RepositoryBrowser({
                 <button
                   key={value}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  aria-pressed={active}
                   onClick={() => setFilter(value)}
                   className={cn(
                     "relative rounded-[5px] border px-2.5 py-1.5 text-[0.8125rem] font-medium transition-colors duration-150",
@@ -573,7 +572,7 @@ function ConnectPanel({
       </div>
 
       {error ? (
-        <p className="border-t border-line bg-danger/5 px-4 py-3 text-[0.875rem] text-danger">{error}</p>
+        <p role="alert" className="border-t border-line bg-danger/5 px-4 py-3 text-[0.875rem] text-danger">{error}</p>
       ) : null}
     </Card>
   );

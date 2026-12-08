@@ -198,7 +198,7 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             style={{ transformOrigin: "top right" }}
             className="glass-strong edge-light absolute right-0 top-full z-50 mt-1.5 w-[min(52rem,calc(100vw-2rem))] overflow-hidden rounded-[12px] border border-line-strong shadow-pop"
-            role="menu"
+            role="group"
             aria-label="Repository sections"
           >
             <div className="flex items-center justify-between border-b border-line bg-shell/60 px-4 py-2">
@@ -223,7 +223,6 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
                         <Link
                           key={item.segment}
                           href={href}
-                          role="menuitem"
                           aria-current={active ? "page" : undefined}
                           onClick={() => setOpen(false)}
                           className={cn(

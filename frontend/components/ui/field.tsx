@@ -1,4 +1,14 @@
-import type { InputHTMLAttributes, LabelHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  type InputHTMLAttributes,
+  type LabelHTMLAttributes,
+  type ReactElement,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from "react";
 
 import { cn } from "@/lib/format";
 
@@ -52,14 +62,35 @@ export function Field({
   children: ReactNode;
   className?: string;
 }) {
+  const hintID = hint && !error && htmlFor ? `${htmlFor}-hint` : undefined;
+  const errorID = error && htmlFor ? `${htmlFor}-error` : undefined;
+  const describedBy = [hintID, errorID].filter(Boolean).join(" ") || undefined;
+
+  /* Attach the hint/error to the control so assistive tech reports why a field
+     is invalid, without forcing every call site to wire the ids by hand. */
+  let control = children;
+  if (describedBy && Children.count(children) === 1 && isValidElement(children)) {
+    const element = children as ReactElement<Record<string, unknown>>;
+    control = cloneElement(element, {
+      "aria-describedby": describedBy,
+      "aria-invalid": error ? true : undefined,
+    });
+  }
+
   return (
     <div className={className}>
       <Label htmlFor={htmlFor}>{label}</Label>
-      {children}
+      {control}
       {hint && !error ? (
-        <p className="mt-2 text-[0.8125rem] leading-relaxed text-faint">{hint}</p>
+        <p id={hintID} className="mt-2 text-[0.8125rem] leading-relaxed text-faint">
+          {hint}
+        </p>
       ) : null}
-      {error ? <p className="mt-2 text-[0.8125rem] font-medium text-danger">{error}</p> : null}
+      {error ? (
+        <p id={errorID} role="alert" className="mt-2 text-[0.8125rem] font-medium text-danger">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

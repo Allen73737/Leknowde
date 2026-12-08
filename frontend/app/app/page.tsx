@@ -20,6 +20,7 @@ import {
   Card,
   CardHeader,
   EmptyState,
+  InlineNotice,
   MetricBand,
   SectionHeading,
 } from "@/components/ui/card";
@@ -141,13 +142,21 @@ export default async function DashboardPage() {
           />
 
           {sparse && primaryRepository ? (
-            <RepositoryBrief
-              repository={primaryRepository}
-              workspace={workspaceName.get(primaryRepository.workspace_id) ?? "Workspace"}
-              overview={overview ?? undefined}
-              secondary={repositories.slice(1)}
-              workspaceNames={workspaceName}
-            />
+            <>
+              {overviewResult?.error ? (
+                <InlineNotice tone="danger" title="Repository overview could not be loaded">
+                  {overviewResult.error.message} The summary below is limited to data that did load;
+                  reload to try again.
+                </InlineNotice>
+              ) : null}
+              <RepositoryBrief
+                repository={primaryRepository}
+                workspace={workspaceName.get(primaryRepository.workspace_id) ?? "Workspace"}
+                overview={overview ?? undefined}
+                secondary={repositories.slice(1)}
+                workspaceNames={workspaceName}
+              />
+            </>
           ) : (
             <Card className="overflow-hidden">
               <CardHeader

@@ -93,12 +93,17 @@ export default async function DependenciesPage({ params }: { params: Promise<{ i
             ) : (
               <div className="max-h-[352px] overflow-auto">
                 <table className="data-table w-full text-left">
+                  <caption className="sr-only">
+                    Module-level import edges with the number of imports between each pair
+                  </caption>
                   <thead>
                     <tr>
-                      <th className="px-5">From</th>
-                      <th className="px-1" />
-                      <th className="px-1">To</th>
-                      <th className="px-5 text-right">Imports</th>
+                      <th scope="col" className="px-5">From</th>
+                      <th scope="col" className="px-1">
+                        <span className="sr-only">Direction</span>
+                      </th>
+                      <th scope="col" className="px-1">To</th>
+                      <th scope="col" className="px-5 text-right">Imports</th>
                     </tr>
                   </thead>
                   <tbody>

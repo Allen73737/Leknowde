@@ -16,6 +16,8 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
   const [busy, setBusy] = useState(false);
   const [density, setDensity] = useState<"compact" | "comfortable">("compact");
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const reduce = useReducedMotionSafe();
 
@@ -34,6 +36,40 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
         : "compact",
     );
   }, []);
+
+  /* Move focus into the menu when it opens, as the menu role promises. */
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => {
+      menuRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  function closeAndReturnFocus() {
+    setOpen(false);
+    window.setTimeout(() => triggerRef.current?.focus(), 0);
+  }
+
+  function onMenuKeyDown(event: React.KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeAndReturnFocus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [],
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    let next = 0;
+    if (event.key === "ArrowDown") next = index < 0 ? 0 : (index + 1) % items.length;
+    else if (event.key === "ArrowUp") next = index < 0 ? items.length - 1 : (index - 1 + items.length) % items.length;
+    else if (event.key === "End") next = items.length - 1;
+    items[next]?.focus();
+  }
 
   function toggleDensity() {
     const next = density === "comfortable" ? "compact" : "comfortable";
@@ -66,8 +102,15 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
   return (
     <div className="relative" ref={ref}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
         aria-expanded={open}
         aria-haspopup="menu"
         className="tap-target flex items-center gap-2 rounded-[6px] border border-transparent px-1 py-0.5 text-left transition-colors hover:border-line hover:bg-raised"
@@ -87,7 +130,9 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
       <AnimatePresence>
       {open ? (
         <motion.div
+          ref={menuRef}
           role="menu"
+          onKeyDown={onMenuKeyDown}
           initial={reduce ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.97 }}
           animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
           exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98 }}

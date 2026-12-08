@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, EmptyState } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { apiClient, apiDelete, apiPost } from "@/lib/client-api";
 import { formatDateTime, relativeTime } from "@/lib/format";
@@ -300,6 +301,7 @@ export function GuardrailConsole({
   initialPolicies: RepositoryPolicy[];
 }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const first = initialPolicies[0] ?? null;
   const [policies, setPolicies] = useState<RepositoryPolicy[]>(initialPolicies);
   const [selectedID, setSelectedID] = useState<string | null>(first?.id ?? null);
@@ -592,13 +594,14 @@ export function GuardrailConsole({
 
   async function removePolicy() {
     if (!selectedID || !selected) return;
-    if (
-      !window.confirm(
-        `Delete "${selected.name}"? Its stored run history is removed too. Source files are not touched.`,
-      )
-    ) {
-      return;
-    }
+    const approved = await confirm({
+      title: `Delete “${selected.name}”?`,
+      description:
+        "Its stored run history is removed too. Source files are not touched.",
+      confirmLabel: "Delete guardrail",
+      tone: "danger",
+    });
+    if (!approved) return;
     setBusy("delete");
     setError("");
     try {
@@ -1051,7 +1054,7 @@ export function GuardrailConsole({
                 </section>
 
                 {error ? (
-                  <p className="flex items-start gap-2 rounded-[6px] border border-danger/30 bg-danger/5 px-3 py-2 text-[0.8125rem] leading-relaxed text-danger">
+                  <p role="alert" className="flex items-start gap-2 rounded-[6px] border border-danger/30 bg-danger/5 px-3 py-2 text-[0.8125rem] leading-relaxed text-danger">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     {error}
                   </p>

@@ -13,7 +13,7 @@ import {
 
 import { ApiErrorNote, NotIndexedNotice } from "@/components/app/error-note";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardHeader, MetricBand } from "@/components/ui/card";
+import { Card, CardHeader, InlineNotice, MetricBand } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { SignalSpine, type SignalTone } from "@/components/ui/signal";
 import { getRepositoryBundle } from "@/lib/app-data";
@@ -137,6 +137,14 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
               ))
             )}
           </div>
+          {dependencies.error ? (
+            <p
+              role="alert"
+              className="border-t border-line px-4 py-2.5 text-[0.75rem] leading-relaxed text-danger"
+            >
+              Import graph unavailable: {dependencies.error.message}
+            </p>
+          ) : null}
           {fanIn.length > 0 ? (
             <div className="border-t border-line px-4 py-2.5">
               <div className="flex items-baseline justify-between gap-3">
@@ -224,7 +232,9 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
             </>
           ) : (
             <p className="px-5 py-10 text-center text-[0.875rem] text-faint">
-              Health analysis is unavailable for this repository.
+              {health.error
+                ? `Health could not be loaded: ${health.error.message}`
+                : "Health analysis is unavailable for this repository."}
             </p>
           )}
         </Card>
@@ -273,7 +283,13 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
             </Link>
           }
         />
-        {guardrails.length === 0 ? (
+        {policies.error ? (
+          <div className="px-4 py-4">
+            <InlineNotice tone="danger" title="Guardrails could not be loaded">
+              {policies.error.message} The repository overview still works; reload to try again.
+            </InlineNotice>
+          </div>
+        ) : guardrails.length === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
             <p className="max-w-xl text-[0.8125rem] leading-relaxed text-muted">
               No guardrail yet. Define a health floor and gates once, then run them here or in CI with

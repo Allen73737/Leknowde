@@ -29,11 +29,14 @@ export function SnapshotSelector({
     <div className="space-y-2 p-5 rounded border border-line bg-surface">
       <div className="grid gap-3 lg:grid-cols-2">
         <div className="space-y-2">
-          <p className="text-[0.75rem] font-medium text-muted">Base snapshot</p>
+          <label htmlFor="snapshot-base" className="block text-[0.75rem] font-medium text-muted">
+            Base snapshot
+          </label>
           <select
+            id="snapshot-base"
             value={baseValue}
             onChange={(event) => setBaseValue(event.target.value)}
-            className="block w-full rounded border border-line bg-surface px-3 py-2 text-[0.8125rem] text-ink focus:border-accent outline-none"
+            className="block w-full rounded border border-line bg-surface px-3 py-2 text-[0.8125rem] text-ink focus:border-accent focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             <option value="">— select base —</option>
             {snapshots.map((s) => (
@@ -44,11 +47,14 @@ export function SnapshotSelector({
           </select>
         </div>
         <div className="space-y-2">
-          <p className="text-[0.75rem] font-medium text-muted">Head snapshot</p>
+          <label htmlFor="snapshot-head" className="block text-[0.75rem] font-medium text-muted">
+            Head snapshot
+          </label>
           <select
+            id="snapshot-head"
             value={headValue}
             onChange={(event) => setHeadValue(event.target.value)}
-            className="block w-full rounded border border-line bg-surface px-3 py-2 text-[0.8125rem] text-ink focus:border-accent outline-none"
+            className="block w-full rounded border border-line bg-surface px-3 py-2 text-[0.8125rem] text-ink focus:border-accent focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             <option value="">— select head —</option>
             {snapshots.map((s) => (

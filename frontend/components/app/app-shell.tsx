@@ -26,6 +26,7 @@ import { CommandPalette } from "@/components/app/command-palette";
 import { KeyboardLayer } from "@/components/app/keyboard-layer";
 import { UserMenu } from "@/components/app/user-menu";
 import { RouteProgress } from "@/components/motion/route-progress";
+import { ConfirmProvider } from "@/components/ui/confirm";
 import { ToastProvider } from "@/components/ui/toast";
 import { accountNav, primaryNav } from "@/lib/nav";
 import { cn, initials, plural } from "@/lib/format";
@@ -556,6 +557,7 @@ export function AppShell({
 
   return (
     <ToastProvider>
+    <ConfirmProvider>
     <div className="relative min-h-screen">
       <a
         href="#main"
@@ -601,6 +603,7 @@ export function AppShell({
               exit={reduce ? { opacity: 0 } : { x: "-100%" }}
               transition={{ type: "spring", stiffness: 380, damping: 38 }}
               role="dialog"
+              aria-modal="true"
               aria-label="Navigation"
             >
               <SidebarBody
@@ -717,6 +720,7 @@ export function AppShell({
         </main>
       </div>
     </div>
+    </ConfirmProvider>
     </ToastProvider>
   );
 }

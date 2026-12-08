@@ -161,6 +161,8 @@ export function CommandPalette({
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
 
   const [query, setQuery] = useState("");
   const [repos, setRepos] = useState<Repository[]>([]);
@@ -212,11 +214,19 @@ export function CommandPalette({
   /* Focus the field, reset the query and read recents each time it opens. */
   useEffect(() => {
     if (!open) return;
+    returnFocus.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery("");
     setActive(0);
     setRecent(readRecent());
     const timer = window.setTimeout(() => inputRef.current?.focus(), 40);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      const node = returnFocus.current;
+      if (node && typeof node.focus === "function") {
+        window.setTimeout(() => node.focus(), 0);
+      }
+    };
   }, [open]);
 
   /*
@@ -568,6 +578,30 @@ export function CommandPalette({
     }
   };
 
+  /* Keep Tab inside the modal; the palette declares aria-modal. */
+  const onDialogKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (event.key !== "Tab" || !dialogRef.current) return;
+    const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])',
+    );
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!first || !last) return;
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
   const groups = useMemo(() => {
     const order: Group[] = [
       "Recent",
@@ -600,9 +634,11 @@ export function CommandPalette({
             aria-hidden="true"
           />
           <motion.div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="Command palette"
+            onKeyDown={onDialogKeyDown}
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: -12, scale: 0.985 }}
             animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
             exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.99 }}

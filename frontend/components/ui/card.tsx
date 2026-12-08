@@ -319,6 +319,8 @@ export function InlineNotice({
   }[tone];
   return (
     <div
+      role={tone === "danger" ? "alert" : "status"}
+      aria-live={tone === "danger" ? "assertive" : "polite"}
       className={cn(
         "rounded-[7px] border px-3.5 py-3 text-[0.8125rem] leading-relaxed",
         toneClass,

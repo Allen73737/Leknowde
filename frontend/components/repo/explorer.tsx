@@ -66,11 +66,13 @@ export function Explorer({
   const [copied, setCopied] = useState("");
   const toast = useToast();
 
-  const filteredFiles = useMemo(() => {
+  const matchedFiles = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return [];
-    return files.filter((candidate) => candidate.path.toLowerCase().includes(needle)).slice(0, 120);
+    return files.filter((candidate) => candidate.path.toLowerCase().includes(needle));
   }, [files, query]);
+
+  const filteredFiles = useMemo(() => matchedFiles.slice(0, 120), [matchedFiles]);
 
   useEffect(() => {
     let remembered = "";
@@ -230,23 +232,31 @@ export function Explorer({
             filteredFiles.length === 0 ? (
               <p className="px-2 py-6 text-center text-[0.875rem] text-faint">No paths match.</p>
             ) : (
-              <ul>
-                {filteredFiles.map((candidate) => (
-                  <li key={candidate.path}>
-                    <button
-                      type="button"
-                      onClick={() => loadFile(candidate.path)}
-                      className={cn(
-                        "tap-target flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left font-mono text-[0.8125rem] transition-colors hover:bg-raised/60",
-                        selectedPath === candidate.path ? "bg-raised text-ink" : "text-muted",
-                      )}
-                    >
-                      <FileCode2 className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden="true" />
-                      <span className="truncate">{candidate.path}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul>
+                  {filteredFiles.map((candidate) => (
+                    <li key={candidate.path}>
+                      <button
+                        type="button"
+                        onClick={() => loadFile(candidate.path)}
+                        className={cn(
+                          "tap-target flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left font-mono text-[0.8125rem] transition-colors hover:bg-raised/60",
+                          selectedPath === candidate.path ? "bg-raised text-ink" : "text-muted",
+                        )}
+                      >
+                        <FileCode2 className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden="true" />
+                        <span className="truncate">{candidate.path}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {matchedFiles.length > filteredFiles.length ? (
+                  <p className="px-2 py-2 text-center text-[0.75rem] text-faint">
+                    Showing {filteredFiles.length} of {matchedFiles.length} matches. Narrow the
+                    filter to see the rest.
+                  </p>
+                ) : null}
+              </>
             )
           ) : tree.length === 0 ? (
             <p className="px-2 py-6 text-center text-[0.875rem] text-faint">No indexed files.</p>

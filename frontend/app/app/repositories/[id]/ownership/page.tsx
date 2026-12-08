@@ -157,14 +157,17 @@ export default async function OwnershipPage({
           />
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse border border-line">
+              <caption className="sr-only">
+                Per-file ownership: touches, churn, fan-in, findings and top author share
+              </caption>
               <thead>
                 <tr className="border-b border-line">
-                  <th className="px-5 py-2 text-[0.75rem] font-medium text-muted">Path</th>
-                  <th className="px-5 py-2 text-[0.75rem] font-medium text-muted text-right">Touches</th>
-                  <th className="px-5 py-2 text-[0.75rem] font-medium text-muted text-right">Churn</th>
-                  <th className="px-5 py-2 text-[0.75rem] font-medium text-muted text-right">Fan-in</th>
-                  <th className="px-5 py-2 text-[0.75rem] font-medium text-muted text-right">Findings</th>
-                  <th className="px-5 py-2 text-[0.75rem] font-medium text-muted text-right">Top share</th>
+                  <th scope="col" className="px-5 py-2 text-[0.75rem] font-medium text-muted">Path</th>
+                  <th scope="col" className="px-5 py-2 text-[0.75rem] font-medium text-muted text-right">Touches</th>
+                  <th scope="col" className="px-5 py-2 text-[0.75rem] font-medium text-muted text-right">Churn</th>
+                  <th scope="col" className="px-5 py-2 text-[0.75rem] font-medium text-muted text-right">Fan-in</th>
+                  <th scope="col" className="px-5 py-2 text-[0.75rem] font-medium text-muted text-right">Findings</th>
+                  <th scope="col" className="px-5 py-2 text-[0.75rem] font-medium text-muted text-right">Top share</th>
                 </tr>
               </thead>
               <tbody>
@@ -175,7 +178,7 @@ export default async function OwnershipPage({
                     <td className="px-5 py-2 text-[0.75rem] tabular text-muted text-right">{formatNumber(file.additions + file.deletions)}</td>
                     <td className="px-5 py-2 text-[0.75rem] tabular text-muted text-right">{formatNumber(file.fan_in)}</td>
                     <td className="px-5 py-2 text-[0.75rem] tabular text-muted text-right">{formatNumber(file.findings)}</td>
-                    <td className="px-5 py-2 text-[0.75rem] tabular text-muted text-right">${(file.top_share * 100).toFixed(0)}%</td>
+                    <td className="px-5 py-2 text-[0.75rem] tabular text-muted text-right">{(file.top_share * 100).toFixed(0)}%</td>
                   </tr>
                 ))}
                 {files.length === 0 && (

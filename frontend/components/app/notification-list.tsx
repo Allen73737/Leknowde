@@ -187,6 +187,11 @@ export function NotificationList({ initial, initialUnread }: { initial: Notifica
   if (notifications.length === 0) {
     return (
       <div className="space-y-2">
+        {error ? (
+          <p role="alert" className="text-[0.8125rem] text-danger">
+            {error}
+          </p>
+        ) : null}
         <div className="rounded-card border border-line bg-surface">
           <EmptyState
             icon={<Bell className="h-5 w-5" aria-hidden="true" />}
@@ -195,8 +200,19 @@ export function NotificationList({ initial, initialUnread }: { initial: Notifica
           />
         </div>
         <div className="flex items-center justify-between gap-2 rounded-card border border-line bg-surface px-3 py-2">
-          <p className="text-[0.75rem] text-faint">Checking the server every 30 seconds while this tab is visible.</p>
-          <Button type="button" size="sm" variant="ghost" loading={refreshing} onClick={() => void refresh()}>
+          <p className="text-[0.75rem] text-faint">
+            {polledAt
+              ? `Checking the server every 30 seconds while this tab is visible · checked ${relativeTime(polledAt.toISOString())}`
+              : "Checking the server every 30 seconds while this tab is visible."}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            loading={refreshing}
+            onClick={() => void refresh()}
+            aria-label="Refresh notifications"
+          >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
           </Button>
         </div>
@@ -247,7 +263,14 @@ export function NotificationList({ initial, initialUnread }: { initial: Notifica
               </button>
             ))}
           </div>
-          <Button type="button" size="sm" variant="ghost" loading={refreshing} onClick={() => void refresh()}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            loading={refreshing}
+            onClick={() => void refresh()}
+            aria-label="Refresh notifications"
+          >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
           <Button
@@ -267,7 +290,11 @@ export function NotificationList({ initial, initialUnread }: { initial: Notifica
         </div>
       </div>
 
-      {error ? <p className="text-[0.8125rem] text-danger">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-[0.8125rem] text-danger">
+          {error}
+        </p>
+      ) : null}
 
       {visible.length === 0 ? (
         <div className="rounded-card border border-line bg-surface">

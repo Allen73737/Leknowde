@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, EmptyState } from "@/components/ui/card";
 import { Markdown } from "@/components/ui/markdown";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/confirm";
 import { apiDelete, apiPatch, apiPost } from "@/lib/client-api";
 import { isApiError } from "@/lib/api-error";
 import { cn, formatDateTime, parseMaybeJson, relativeTime } from "@/lib/format";
@@ -41,6 +42,7 @@ export function DocumentationStudio({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const confirm = useConfirm();
   const [documents, setDocuments] = useState(initialDocuments);
   const [selectedID, setSelectedID] = useState(initialDocuments[0]?.id ?? "");
   const [kind, setKind] = useState(kinds[0]?.kind ?? "overview");
@@ -114,7 +116,13 @@ export function DocumentationStudio({
   }
 
   async function remove(document: DocumentRecord) {
-    if (!window.confirm(`Delete "${document.title}"? This removes the stored document, not source files.`)) return;
+    const approved = await confirm({
+      title: `Delete “${document.title}”?`,
+      description: "This removes the stored document, not source files.",
+      confirmLabel: "Delete document",
+      tone: "danger",
+    });
+    if (!approved) return;
     setBusy(`delete-${document.id}`);
     setError("");
     try {

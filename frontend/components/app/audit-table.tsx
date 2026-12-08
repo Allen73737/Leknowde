@@ -456,7 +456,11 @@ export function AuditTable({
         </div>
       ) : null}
 
-      {error ? <p className="text-[0.8125rem] text-danger">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-[0.8125rem] text-danger">
+          {error}
+        </p>
+      ) : null}
 
       {logs.length === 0 && !loading ? (
         <div className="rounded-card border border-line bg-surface">

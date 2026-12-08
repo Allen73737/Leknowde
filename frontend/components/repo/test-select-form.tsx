@@ -51,35 +51,42 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
     }
   }
 
+  function reset() {
+    setChanged("");
+    setSelection(null);
+    setError("");
+  }
+
   if (!selection) {
     return (
       <div className="space-y-2">
         <SectionHeading
           title="Test impact selection"
           description="Enter repository-relative paths of changed files. LeKnowde walks the static import graph to find the tests that cover them, and returns the exact command to run."
-          action={
-            <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}>
-              <RefreshCw className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
-              Refresh
-            </Button>
-          }
         />
         <Card>
           <CardHeader title="Changed files" icon={<Terminal className="h-4 w-4" aria-hidden="true" />} />
           <form onSubmit={run} className="px-4 py-3 space-y-3">
             <div className="space-y-2">
-              <label className="text-[0.75rem] font-medium text-muted">
+              <label htmlFor="test-paths" className="block text-[0.75rem] font-medium text-muted">
                 Paths (comma or newline separated)
               </label>
               <Textarea
+                id="test-paths"
                 value={changed}
                 onChange={(event) => setChanged(event.target.value)}
                 placeholder="server/src/routes/notes.ts\nweb/src/hooks/useAuth.ts"
                 rows={4}
                 className="text-[0.8125rem]"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? "test-paths-error" : undefined}
               />
             </div>
-            {error && <p className="px-2 text-[0.75rem] text-danger">{error}</p>}
+            {error && (
+              <p id="test-paths-error" role="alert" className="px-2 text-[0.75rem] text-danger">
+                {error}
+              </p>
+            )}
             <Button type="submit" disabled={busy}>
               {busy ? "Analysing…" : <><Play className="mr-2 h-3.5 w-3.5" aria-hidden="true" />Select tests</>}
             </Button>
@@ -99,7 +106,7 @@ export function TestSelectionForm({ repositoryID }: { repositoryID: string }) {
         description={`${formatNumber(selection.selected_tests.length)} test(s) selected for ${formatNumber(selection.changed_files.length)} changed file(s).`}
         action={
           <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}>
+            <Button type="button" variant="outline" size="sm" onClick={reset}>
               <RefreshCw className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
               Reset
             </Button>

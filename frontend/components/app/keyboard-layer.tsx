@@ -82,7 +82,12 @@ export function KeyboardLayer({
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTyping(event.target)) return;
-      if (document.querySelector('[role="dialog"][aria-modal="true"]:not([data-keyboard-layer])')) return;
+      if (
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"]:not([data-keyboard-layer]), [role="alertdialog"][aria-modal="true"]',
+        )
+      )
+        return;
 
       const key = event.key;
 

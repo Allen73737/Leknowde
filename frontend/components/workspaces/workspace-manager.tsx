@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
+import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { apiDelete, apiPatch, apiPost } from "@/lib/client-api";
 import { formatDate, plural } from "@/lib/format";
@@ -152,6 +153,7 @@ export function WorkspaceManager({ initial }: { initial: WorkspaceBundle[] }) {
 function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
   const router = useRouter();
   const toast = useToast();
+  const confirm = useConfirm();
   const { workspace, repositories, members } = bundle;
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -199,6 +201,13 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
   }
 
   async function removeMember(member: Member) {
+    const approved = await confirm({
+      title: `Remove ${member.name || member.email}?`,
+      description: "They will lose access to this workspace and its repositories.",
+      confirmLabel: "Remove member",
+      tone: "danger",
+    });
+    if (!approved) return;
     setBusy(member.user_id);
     setError("");
     try {
@@ -213,7 +222,14 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
   }
 
   async function deleteWorkspace() {
-    if (!window.confirm(`Delete "${workspace.name}"? Repositories in this workspace will no longer be accessible.`)) return;
+    const approved = await confirm({
+      title: `Delete “${workspace.name}”?`,
+      description:
+        "Repositories in this workspace will no longer be accessible. Source files are not deleted.",
+      confirmLabel: "Delete workspace",
+      tone: "danger",
+    });
+    if (!approved) return;
     setBusy("delete");
     setError("");
     try {
@@ -390,7 +406,11 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
 
       {error || notice ? (
         <div className="border-t border-line px-4 py-2.5">
-          {error ? <p className="text-[0.8125rem] text-danger">{error}</p> : <p className="text-[0.8125rem] text-success">{notice}</p>}
+          {error ? (
+            <p role="alert" className="text-[0.8125rem] text-danger">{error}</p>
+          ) : (
+            <p role="status" aria-live="polite" className="text-[0.8125rem] text-success">{notice}</p>
+          )}
         </div>
       ) : null}
 

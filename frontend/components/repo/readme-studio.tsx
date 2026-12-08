@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Markdown } from "@/components/ui/markdown";
+import { useConfirm } from "@/components/ui/confirm";
 import { apiClient, apiPost, apiPut } from "@/lib/client-api";
 import { isApiError } from "@/lib/api-error";
 import { cn } from "@/lib/format";
@@ -48,6 +49,7 @@ function topicProblem(topic: string, existing: string[]): string {
 
 export function ReadmeStudio({ repositoryID, initial }: { repositoryID: string; initial: ReadmeResponse }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [data, setData] = useState(initial);
   const [description, setDescription] = useState(initial.about.description);
   const [topics, setTopics] = useState(initial.about.topics);
@@ -75,8 +77,14 @@ export function ReadmeStudio({ repositoryID, initial }: { repositoryID: string; 
   }
 
   async function reload(silent = false, generatedOnly = false) {
-    if (!silent && aboutDirty && !window.confirm("Regenerating replaces the unsaved About edits with saved values. Continue?")) {
-      return;
+    if (!silent && aboutDirty) {
+      const approved = await confirm({
+        title: "Discard unsaved About edits?",
+        description: "Regenerating replaces the unsaved About edits with saved values.",
+        confirmLabel: "Discard and reload",
+        tone: "danger",
+      });
+      if (!approved) return;
     }
     setBusy("reload");
     if (!silent) {

@@ -226,11 +226,13 @@ export function CodeExplainer({
   const contentPath = useRef("");
   const excerptRef = useRef<HTMLDivElement | null>(null);
 
-  const filtered = useMemo(() => {
+  const matched = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return files.slice(0, 300);
-    return files.filter((file) => file.path.toLowerCase().includes(needle)).slice(0, 300);
+    if (!needle) return files;
+    return files.filter((file) => file.path.toLowerCase().includes(needle));
   }, [files, query]);
+
+  const filtered = useMemo(() => matched.slice(0, 300), [matched]);
 
   const syncURL = useCallback((nextPath: string, nextSymbol: string) => {
     if (typeof window === "undefined") return;
@@ -596,27 +598,35 @@ export function CodeExplainer({
           {filtered.length === 0 ? (
             <p className="px-2 py-6 text-center text-[0.875rem] text-faint">No paths match.</p>
           ) : (
-            <ul>
-              {filtered.map((file) => (
-                <li key={file.path}>
-                  <button
-                    type="button"
-                    onClick={() => void choosePath(file.path)}
-                    aria-current={path === file.path ? "true" : undefined}
-                    className={cn(
-                      "tap-target flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left font-mono text-[0.8125rem] transition-colors hover:bg-raised/60",
-                      path === file.path ? "bg-raised text-ink" : "text-muted",
-                    )}
-                  >
-                    <FileCode2
-                      className={cn("h-3.5 w-3.5 shrink-0", path === file.path ? "text-accent" : "text-faint")}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{file.path}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul>
+                {filtered.map((file) => (
+                  <li key={file.path}>
+                    <button
+                      type="button"
+                      onClick={() => void choosePath(file.path)}
+                      aria-current={path === file.path ? "true" : undefined}
+                      className={cn(
+                        "tap-target flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left font-mono text-[0.8125rem] transition-colors hover:bg-raised/60",
+                        path === file.path ? "bg-raised text-ink" : "text-muted",
+                      )}
+                    >
+                      <FileCode2
+                        className={cn("h-3.5 w-3.5 shrink-0", path === file.path ? "text-accent" : "text-faint")}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{file.path}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {matched.length > filtered.length ? (
+                <p className="px-2 py-2 text-center text-[0.75rem] text-faint">
+                  Showing {filtered.length} of {matched.length} files. Narrow the filter to see the
+                  rest.
+                </p>
+              ) : null}
+            </>
           )}
         </div>
         {pins.length > 0 ? (
@@ -1052,8 +1062,8 @@ export function CodeExplainer({
                     <p className="px-4 py-6 text-[0.875rem] text-faint">No review leads were derived for this file.</p>
                   ) : (
                     <ul className="divide-y divide-line">
-                      {explanation.risks.map((risk, index) => (
-                        <li key={`${risk.label}-${index}`} className="px-4 py-2.5">
+                      {explanation.risks.map((risk) => (
+                        <li key={`${risk.label}-${risk.severity}`} className="px-4 py-2.5">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-[0.875rem] font-medium text-ink">{risk.label}</p>
                             <Badge tone={severityTone[risk.severity] ?? "neutral"}>{risk.severity}</Badge>
@@ -1106,8 +1116,8 @@ export function CodeExplainer({
                     action={<Badge>{explanation.evidence.length}</Badge>}
                   />
                   <ul className="divide-y divide-line">
-                    {explanation.evidence.map((item, index) => (
-                      <li key={`${item.reason}-${index}`}>
+                    {explanation.evidence.map((item) => (
+                      <li key={`${item.reason}-${item.start_line}-${item.end_line}`}>
                         <button
                           type="button"
                           onClick={() => focusRange(item.start_line, item.end_line)}
