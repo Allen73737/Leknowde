@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown } from "lucide-react";
 
@@ -25,8 +25,12 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
   const reduce = useReducedMotionSafe();
   const wrap = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLAnchorElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const pendingFocus = useRef<number | null>(null);
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
+  const [menuIndex, setMenuIndex] = useState(0);
 
   const hrefFor = (segment: string) => (segment ? `${base}/${segment}` : base);
 
@@ -47,6 +51,84 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
     ? allSections.findIndex((item) => item.segment === activeSection.segment)
     : -1;
   const ActiveIcon = activeSection?.icon;
+  const activeMenuIndex = activeSecondary
+    ? secondary.findIndex((item) => item.segment === activeSecondary.segment)
+    : 0;
+
+  function menuLinks(): HTMLAnchorElement[] {
+    return Array.from(
+      menuRef.current?.querySelectorAll<HTMLAnchorElement>("[data-repo-menu-item]") ?? [],
+    );
+  }
+
+  function focusMenuItem(index: number) {
+    const links = menuLinks();
+    if (links.length === 0) return;
+    const bounded = ((index % links.length) + links.length) % links.length;
+    setMenuIndex(bounded);
+    links[bounded]?.focus();
+  }
+
+  function openFromTrigger(
+    event: ReactKeyboardEvent<HTMLButtonElement> | { currentTarget: HTMLButtonElement },
+    focusTarget: number | null,
+  ) {
+    triggerRef.current = event.currentTarget;
+    if (open) {
+      if (focusTarget !== null) focusMenuItem(focusTarget);
+      return;
+    }
+    if (focusTarget === null) setMenuIndex(activeMenuIndex >= 0 ? activeMenuIndex : 0);
+    pendingFocus.current = focusTarget;
+    setOpen(true);
+  }
+
+  function onTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const start =
+      activeMenuIndex >= 0
+        ? activeMenuIndex
+        : event.key === "ArrowDown"
+          ? 0
+          : Math.max(0, secondary.length - 1);
+    openFromTrigger(event, start);
+  }
+
+  function onMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const links = menuLinks();
+    if (links.length === 0) return;
+    const current = links.indexOf(document.activeElement as HTMLAnchorElement);
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault();
+        focusMenuItem((current < 0 ? menuIndex : current) + 1);
+        break;
+      case "ArrowUp":
+        event.preventDefault();
+        focusMenuItem((current < 0 ? menuIndex : current) - 1);
+        break;
+      case "Home":
+        event.preventDefault();
+        focusMenuItem(0);
+        break;
+      case "End":
+        event.preventDefault();
+        focusMenuItem(links.length - 1);
+        break;
+      case "Escape":
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+        break;
+      case "Tab":
+        setOpen(false);
+        break;
+      default:
+        break;
+    }
+  }
 
   useEffect(() => {
     setOpen(false);
@@ -55,6 +137,16 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [pathname]);
+
+  useEffect(() => {
+    if (!open || pendingFocus.current === null) return;
+    const index = pendingFocus.current;
+    pendingFocus.current = null;
+    const handle = window.requestAnimationFrame(() => focusMenuItem(index));
+    return () => window.cancelAnimationFrame(handle);
+    // focusMenuItem reads the live menu DOM through a ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -78,9 +170,13 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
       <div className="flex items-stretch border-b border-line sm:hidden">
         <button
           type="button"
-          onClick={() => setOpen((value) => !value)}
+          onClick={(event) => {
+            if (open) setOpen(false);
+            else openFromTrigger(event, null);
+          }}
+          onKeyDown={onTriggerKeyDown}
           aria-expanded={open}
-          aria-haspopup="menu"
+          aria-controls="repo-section-menu"
           aria-label="Repository sections"
           className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2.5 text-left text-[0.8125rem] font-medium text-ink"
         >
@@ -161,9 +257,13 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
         <div className="relative z-10 -mb-px flex shrink-0 items-stretch border-l border-line pl-1">
           <button
             type="button"
-            onClick={() => setOpen((value) => !value)}
+            onClick={(event) => {
+              if (open) setOpen(false);
+              else openFromTrigger(event, null);
+            }}
+            onKeyDown={onTriggerKeyDown}
             aria-expanded={open}
-            aria-haspopup="true"
+            aria-controls="repo-section-menu"
             className={cn(
               "group relative flex items-center gap-1.5 rounded-t-[6px] px-3 pb-2.5 pt-2 text-[0.8125rem] font-medium transition-colors duration-150",
               activeSecondary || open ? "text-ink" : "text-muted hover:bg-raised/40 hover:text-ink",
@@ -192,6 +292,9 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
       <AnimatePresence>
         {open ? (
           <motion.div
+            ref={menuRef}
+            id="repo-section-menu"
+            onKeyDown={onMenuKeyDown}
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.985 }}
             animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
             exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
@@ -203,6 +306,9 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
           >
             <div className="flex items-center justify-between border-b border-line bg-shell/60 px-4 py-2">
               <p className="meta-label">All surfaces</p>
+              <p className="hidden font-mono text-[0.75rem] text-faint sm:block">
+                arrow keys move · Esc closes
+              </p>
               <p className="font-mono text-[0.75rem] text-faint">{allSections.length} views</p>
             </div>
             <div className="stagger grid max-h-[min(70vh,calc(100dvh-9rem))] gap-x-2 gap-y-1 overflow-y-auto p-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -218,11 +324,15 @@ export function RepoNav({ repositoryID }: { repositoryID: string }) {
                     {group.items.map((item) => {
                       const href = hrefFor(item.segment);
                       const active = activeSecondary?.segment === item.segment;
+                      const flatIndex = secondary.findIndex((entry) => entry.segment === item.segment);
                       const Icon = item.icon;
                       return (
                         <Link
                           key={item.segment}
                           href={href}
+                          data-repo-menu-item
+                          tabIndex={flatIndex === menuIndex ? 0 : -1}
+                          onFocus={() => setMenuIndex(flatIndex)}
                           aria-current={active ? "page" : undefined}
                           onClick={() => setOpen(false)}
                           className={cn(

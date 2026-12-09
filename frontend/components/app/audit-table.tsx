@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -38,6 +38,12 @@ interface Filters {
 }
 
 const emptyFilters: Filters = { q: "", action: "", targetType: "", actor: "", from: "", to: "" };
+
+/* Above this many loaded rows the table renders only the visible window. */
+const VIRTUAL_THRESHOLD = 120;
+const ROW_HEIGHT = 60;
+const DETAIL_FALLBACK = 300;
+const OVERSCAN = 8;
 
 function actionTone(action: string): "accent" | "danger" | "warning" | "success" | "neutral" {
   if (action.startsWith("integration.disconnect") || action.startsWith("user.delete") || action.startsWith("repository.delete")) {
@@ -113,15 +119,55 @@ export function AuditTable({
   const [pdfNote, setPdfNote] = useState("");
   const requestID = useRef(0);
   const firstRun = useRef(true);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [viewport, setViewport] = useState({ top: 0, height: 640 });
+  const [detailHeight, setDetailHeight] = useState(DETAIL_FALLBACK);
 
-  /* A shared link can point at one entry; open it and bring it into view. */
+  /* A shared link can point at one entry. The row is rendered by the windowing
+     effect below, which also scrolls it into view. */
   useEffect(() => {
     const entry = new URLSearchParams(window.location.search).get("entry");
-    if (!entry) return;
-    setOpenID(entry);
-    window.requestAnimationFrame(() => {
-      document.getElementById(`audit-${entry}`)?.scrollIntoView({ block: "center" });
-    });
+    if (entry) setOpenID(entry);
+  }, []);
+
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const update = () =>
+      setViewport((current) =>
+        current.top === node.scrollTop && current.height === node.clientHeight
+          ? current
+          : { top: node.scrollTop, height: node.clientHeight },
+      );
+    update();
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        setViewport({ top: node.scrollTop, height: node.clientHeight });
+      });
+    };
+    node.addEventListener("scroll", onScroll, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => {
+      node.removeEventListener("scroll", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [logs.length, loading]);
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [sort.key, sort.dir]);
+
+  const measureDetail = useCallback((node: HTMLTableRowElement | null) => {
+    if (!node) return;
+    const height = node.getBoundingClientRect().height;
+    if (height > 0) {
+      setDetailHeight((current) => (Math.abs(current - height) > 1 ? height : current));
+    }
   }, []);
 
   useEffect(() => {
@@ -285,6 +331,55 @@ export function AuditTable({
     });
   }, [logs, sort]);
 
+  /* Windowing keeps the DOM small once the cursor batches exceed a screen or
+     two. Collapsed rows have a fixed height; the one open detail row is
+     measured so the spacers and the scrollbar stay honest. */
+  const virtual = sorted.length > VIRTUAL_THRESHOLD;
+  const openIndex = openID ? sorted.findIndex((log) => log.id === openID) : -1;
+  const rowHeightAt = (index: number) =>
+    ROW_HEIGHT + (index === openIndex ? detailHeight : 0);
+  const offsetAt = (index: number) =>
+    index * ROW_HEIGHT + (openIndex >= 0 && openIndex < index ? detailHeight : 0);
+  const totalHeight = sorted.length * ROW_HEIGHT + (openIndex >= 0 ? detailHeight : 0);
+
+  let start = 0;
+  let end = sorted.length;
+  if (virtual && sorted.length > 0) {
+    const viewTop = Math.max(0, viewport.top - OVERSCAN * ROW_HEIGHT);
+    const viewBottom = viewport.top + viewport.height + OVERSCAN * ROW_HEIGHT;
+    let cursor = 0;
+    while (start < sorted.length && cursor + rowHeightAt(start) <= viewTop) {
+      cursor += rowHeightAt(start);
+      start += 1;
+    }
+    if (start >= sorted.length) start = sorted.length - 1;
+    end = Math.min(sorted.length, start + 1);
+    cursor = offsetAt(start);
+    while (end < sorted.length && cursor < viewBottom) {
+      cursor += rowHeightAt(end);
+      end += 1;
+    }
+  }
+  if (openIndex >= 0) {
+    if (openIndex < start) start = Math.max(0, openIndex - OVERSCAN);
+    if (openIndex >= end) end = Math.min(sorted.length, openIndex + 1 + OVERSCAN);
+  }
+  end = Math.max(start, Math.min(sorted.length, end));
+  const visible = virtual ? sorted.slice(start, end) : sorted;
+  const topSpacer = virtual ? offsetAt(start) : 0;
+  const bottomSpacer = virtual ? Math.max(0, totalHeight - offsetAt(end)) : 0;
+
+  useEffect(() => {
+    if (!openID || openIndex < 0) return;
+    const node = scrollRef.current;
+    if (!node) return;
+    const top = openIndex * ROW_HEIGHT;
+    const bottom = top + ROW_HEIGHT + detailHeight;
+    if (top < node.scrollTop || bottom > node.scrollTop + node.clientHeight) {
+      node.scrollTop = Math.max(0, top - ROW_HEIGHT * 2);
+    }
+  }, [openID, openIndex, detailHeight]);
+
   function applySort(key: SortKey) {
     setSort((current) => ({
       key,
@@ -425,6 +520,11 @@ export function AuditTable({
             </span>
           ) : null}
           <span className="text-faint">Newest first · column sort applies to loaded rows only</span>
+          {virtual ? (
+            <span className="text-faint">
+              windowed · {visible.length} of {sorted.length} rows in the DOM
+            </span>
+          ) : null}
           {pdfNote ? <span className="text-accent">{pdfNote}</span> : null}
         </div>
       </div>
@@ -476,7 +576,7 @@ export function AuditTable({
         </div>
       ) : (
         <div className="overflow-hidden rounded-card border border-line bg-surface">
-          <div className="max-h-[70vh] overflow-auto">
+          <div ref={scrollRef} className="max-h-[70vh] overflow-auto">
             <table className="ledger w-full min-w-[760px]">
               <thead>
                 <tr>
@@ -490,12 +590,20 @@ export function AuditTable({
                 </tr>
               </thead>
               <tbody>
-                {sorted.map((log) => {
+                {virtual && topSpacer > 0 ? (
+                  <tr aria-hidden="true">
+                    <td colSpan={5} style={{ height: topSpacer, padding: 0, border: 0 }} />
+                  </tr>
+                ) : null}
+                {visible.map((log) => {
                   const metadata = prettyMetadata(log.metadata);
                   const open = openID === log.id;
                   return (
                     <Fragment key={log.id}>
-                      <tr className="align-top" id={`audit-${log.id}`}>
+                      <tr
+                        className={cn("align-top", virtual && "h-[60px]")}
+                        id={`audit-${log.id}`}
+                      >
                         <td className="px-2 py-2 text-center">
                           <button
                             type="button"
@@ -543,7 +651,7 @@ export function AuditTable({
                         </td>
                       </tr>
                       {open ? (
-                        <tr className="bg-canvas/60">
+                        <tr ref={measureDetail} className="bg-canvas/60">
                           <td colSpan={5} className="px-4 py-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <p className="meta-label">Recorded metadata</p>
@@ -616,6 +724,11 @@ export function AuditTable({
                     </Fragment>
                   );
                 })}
+                {virtual && bottomSpacer > 0 ? (
+                  <tr aria-hidden="true">
+                    <td colSpan={5} style={{ height: bottomSpacer, padding: 0, border: 0 }} />
+                  </tr>
+                ) : null}
               </tbody>
             </table>
           </div>

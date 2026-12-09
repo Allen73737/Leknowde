@@ -28,6 +28,12 @@ backend/leknowde-api
 dist/
 build/
 
+# Playwright artefacts
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+.env.e2e
+
 # Editor / OS
 .vscode/
 .idea/

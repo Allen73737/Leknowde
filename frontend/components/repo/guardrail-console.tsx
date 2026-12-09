@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -27,6 +27,7 @@ import { useToast } from "@/components/ui/toast";
 import { apiClient, apiDelete, apiPost } from "@/lib/client-api";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { buildGuardrailPdf } from "@/lib/guardrail-pdf";
+import { useUnsavedChangesGuard } from "@/lib/use-unsaved-guard";
 import type {
   CheckResult,
   ForbiddenDependency,
@@ -229,6 +230,20 @@ function signed(value: number): string {
   return String(value);
 }
 
+/** Keep shared guardrail state in the URL without a Next router round trip. */
+function replaceParam(key: string, value: string | null) {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  if (value) params.set(key, value);
+  else params.delete(key);
+  const query = params.toString();
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+  );
+}
+
 function configFromForm(form: FormState): { config?: PolicyConfig; error?: string } {
   if (!form.name.trim()) return { error: "Give the policy a name." };
   if (form.name.trim().length > 80) return { error: "Policy name is limited to 80 characters." };
@@ -314,47 +329,40 @@ export function GuardrailConsole({
   const [previousRun, setPreviousRun] = useState<PolicyRun | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState("");
+  const [historyLoading, setHistoryLoading] = useState(Boolean(first));
+  const initialised = useRef(false);
 
   const dirty = useMemo(() => snapshot(form) !== savedSnapshot, [form, savedSnapshot]);
   const selected = policies.find((policy) => policy.id === selectedID) ?? null;
 
-  /* The server already sent the latest summary; this fills the evidence panel
-     for the first policy without a second click. */
+  useUnsavedChangesGuard(dirty, {
+    title: "Leave with unsaved guardrail edits?",
+    description:
+      "The thresholds and rules in the editor have not been saved. Leaving now discards them.",
+    confirmLabel: "Discard and leave",
+  });
+
+  /* A shared link can carry `?policy=` and `?run=`. The first load resolves
+     both once, then the URL mirrors whichever policy and run are open. */
   useEffect(() => {
-    if (!first) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const history = await apiClient<PolicyRunsResponse>(
-          `/repositories/${repositoryID}/policies/${first.id}/runs`,
-        );
-        if (cancelled) return;
-        setRuns(history.runs ?? []);
-        const latest = history.runs?.[0];
-        const previous = history.runs?.[1];
-        const [latestRun, previousRunValue] = await Promise.all([
-          latest
-            ? apiClient<PolicyRunResponse>(
-                `/repositories/${repositoryID}/policies/${first.id}/runs/${latest.id}`,
-              ).then((response) => response.run)
-            : Promise.resolve(null),
-          previous
-            ? apiClient<PolicyRunResponse>(
-                `/repositories/${repositoryID}/policies/${first.id}/runs/${previous.id}`,
-              ).then((response) => response.run)
-            : Promise.resolve(null),
-        ]);
-        if (cancelled) return;
-        setRun(latestRun);
-        setPreviousRun(previousRunValue);
-      } catch {
-        /* History is optional; the editor and Run now still work. */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [first, repositoryID]);
+    if (initialised.current) return;
+    initialised.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const policyParam = params.get("policy");
+    const chosen = policies.find((policy) => policy.id === policyParam) ?? policies[0] ?? null;
+    if (chosen) void loadPolicy(chosen, { runID: params.get("run") });
+    // This effect intentionally runs once for the initial server-provided list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    replaceParam("policy", selectedID);
+  }, [selectedID]);
+
+  useEffect(() => {
+    if (historyLoading) return;
+    replaceParam("run", run?.id ?? null);
+  }, [run?.id, historyLoading]);
 
   function patch(next: Partial<FormState>) {
     setForm((current) => ({ ...current, ...next }));
@@ -370,7 +378,11 @@ export function GuardrailConsole({
     setError("");
   }
 
-  async function loadPolicy(policy: RepositoryPolicy) {
+  async function loadPolicy(
+    policy: RepositoryPolicy,
+    options: { runID?: string | null } = {},
+  ) {
+    setHistoryLoading(true);
     setSelectedID(policy.id);
     const nextForm = formFromPolicy(policy);
     setForm(nextForm);
@@ -383,13 +395,28 @@ export function GuardrailConsole({
       const history = await apiClient<PolicyRunsResponse>(
         `/repositories/${repositoryID}/policies/${policy.id}/runs`,
       );
-      setRuns(history.runs ?? []);
-      const latest = history.runs?.[0];
-      const previous = history.runs?.[1];
-      const [latestRun, previousRunValue] = await Promise.all([
-        latest
+      const list = history.runs ?? [];
+      setRuns(list);
+      let index = 0;
+      if (options.runID) {
+        const found = list.findIndex((item) => item.id === options.runID);
+        if (found >= 0) {
+          index = found;
+        } else {
+          toast.push({
+            tone: "neutral",
+            title: "Run not found",
+            description:
+              "That shared run is not in this policy's stored history. Showing the newest run instead.",
+          });
+        }
+      }
+      const target = list[index];
+      const previous = list[index + 1];
+      const [targetRun, previousRunValue] = await Promise.all([
+        target
           ? apiClient<PolicyRunResponse>(
-              `/repositories/${repositoryID}/policies/${policy.id}/runs/${latest.id}`,
+              `/repositories/${repositoryID}/policies/${policy.id}/runs/${target.id}`,
             ).then((response) => response.run)
           : Promise.resolve(null),
         previous
@@ -398,14 +425,27 @@ export function GuardrailConsole({
             ).then((response) => response.run)
           : Promise.resolve(null),
       ]);
-      setRun(latestRun);
+      setRun(targetRun);
       setPreviousRun(previousRunValue);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load the run history.");
+    } finally {
+      setHistoryLoading(false);
     }
   }
 
-  function startNew() {
+  function startNew(force = false) {
+    if (!force && dirty) {
+      void confirm({
+        title: "Discard unsaved guardrail edits?",
+        description: "Starting a new policy clears the thresholds and rules in the editor. Saved policies are not touched.",
+        confirmLabel: "Discard and start new",
+        tone: "danger",
+      }).then((approved) => {
+        if (approved) startNew(true);
+      });
+      return;
+    }
     setSelectedID(null);
     setForm(blankForm());
     setSavedSnapshot("");
@@ -413,6 +453,21 @@ export function GuardrailConsole({
     setRun(null);
     setPreviousRun(null);
     setError("");
+    setHistoryLoading(false);
+  }
+
+  async function switchPolicy(policy: RepositoryPolicy) {
+    if (policy.id === selectedID) return;
+    if (dirty) {
+      const approved = await confirm({
+        title: "Discard unsaved guardrail edits?",
+        description: "Loading another policy replaces the thresholds and rules currently in the editor.",
+        confirmLabel: "Discard and switch",
+        tone: "danger",
+      });
+      if (!approved) return;
+    }
+    await loadPolicy(policy);
   }
 
   async function persist(): Promise<RepositoryPolicy | null> {
@@ -611,7 +666,7 @@ export function GuardrailConsole({
       if (remaining[0]) {
         await loadPolicy(remaining[0]);
       } else {
-        startNew();
+        startNew(true);
       }
       toast.push({ tone: "success", title: "Guardrail deleted", description: selected.name });
     } catch (cause) {
@@ -695,6 +750,23 @@ export function GuardrailConsole({
     }
   }
 
+  async function copyRunLink() {
+    if (!run) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("policy", selectedID ?? run.policy_id);
+    url.searchParams.set("run", run.id);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      toast.push({
+        tone: "success",
+        title: "Run link copied",
+        description: "Opening it restores this policy and run.",
+      });
+    } catch {
+      toast.push({ tone: "danger", title: "Clipboard unavailable", description: url.toString() });
+    }
+  }
+
   return (
     <div className="space-y-3">
       <Card className="overflow-hidden">
@@ -706,7 +778,7 @@ export function GuardrailConsole({
                 <p className="meta-label">Policies</p>
                 <p className="mt-0.5 text-[0.75rem] text-faint">Stored with this repository</p>
               </div>
-              <Button type="button" size="sm" variant="outline" onClick={startNew}>
+              <Button type="button" size="sm" variant="outline" onClick={() => startNew()}>
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" /> New
               </Button>
             </div>
@@ -729,7 +801,7 @@ export function GuardrailConsole({
                     <li key={policy.id}>
                       <button
                         type="button"
-                        onClick={() => void loadPolicy(policy)}
+                        onClick={() => void switchPolicy(policy)}
                         className={`tap-target w-full px-4 py-3 text-left transition-colors ${
                           active ? "bg-raised/60" : "hover:bg-raised/40"
                         }`}
@@ -1116,6 +1188,7 @@ export function GuardrailConsole({
           busy={busy === "pdf"}
           onExport={() => void exportPdf()}
           onRun={() => void runNow()}
+          onCopyLink={() => void copyRunLink()}
         />
         <RunHistory
           runs={runs}
@@ -1124,6 +1197,14 @@ export function GuardrailConsole({
           onOpen={(runID) => void openRun(runID)}
         />
       </div>
+
+      <RunComparison
+        key={selectedID ?? "new-policy"}
+        repositoryID={repositoryID}
+        policyID={selectedID}
+        runs={runs}
+        loading={historyLoading}
+      />
     </div>
   );
 }
@@ -1139,6 +1220,7 @@ function RunResult({
   busy,
   onExport,
   onRun,
+  onCopyLink,
 }: {
   repositoryID: string;
   run: PolicyRun | null;
@@ -1146,6 +1228,7 @@ function RunResult({
   busy: boolean;
   onExport: () => void;
   onRun: () => void;
+  onCopyLink: () => void;
 }) {
   if (!run) {
     return (
@@ -1189,9 +1272,14 @@ function RunResult({
           </Badge>
         }
         action={
-          <Button type="button" size="sm" variant="outline" loading={busy} onClick={onExport}>
-            <FileDown className="h-3.5 w-3.5" aria-hidden="true" /> Export PDF
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button type="button" size="sm" variant="outline" onClick={onCopyLink}>
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy link
+            </Button>
+            <Button type="button" size="sm" variant="outline" loading={busy} onClick={onExport}>
+              <FileDown className="h-3.5 w-3.5" aria-hidden="true" /> Export PDF
+            </Button>
+          </div>
         }
       />
 
@@ -1414,5 +1502,334 @@ function RunHistory({
         The newest 50 runs are kept per policy. Deleting the policy removes its history.
       </p>
     </Card>
+  );
+}
+
+/* ------------------------------------------------------------------------- */
+/* Comparison                                                                */
+/* ------------------------------------------------------------------------- */
+
+function runOptionLabel(item: PolicyRunSummary): string {
+  const commit = item.commit_sha ? item.commit_sha.slice(0, 7) : "working tree";
+  return `${commit} · score ${item.health_score} · ${item.passed ? "pass" : "fail"} · ${relativeTime(item.created_at)}`;
+}
+
+function RunComparison({
+  repositoryID,
+  policyID,
+  runs,
+  loading,
+}: {
+  repositoryID: string;
+  policyID: string | null;
+  runs: PolicyRunSummary[];
+  loading: boolean;
+}) {
+  const toast = useToast();
+  const [baseID, setBaseID] = useState(runs[1]?.id ?? "");
+  const [headID, setHeadID] = useState(runs[0]?.id ?? "");
+  const [data, setData] = useState<{ base: PolicyRun; head: PolicyRun } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const urlApplied = useRef(false);
+
+  /* Keep the selection valid as history loads or the policy changes. A shared
+     ?base=&head= pair is adopted once if both runs belong to this policy. */
+  useEffect(() => {
+    if (runs.length === 0) {
+      setBaseID("");
+      setHeadID("");
+      return;
+    }
+    let nextBase = runs.some((item) => item.id === baseID)
+      ? baseID
+      : (runs[1]?.id ?? "");
+    let nextHead = runs.some((item) => item.id === headID) ? headID : (runs[0]?.id ?? "");
+    if (!urlApplied.current && runs.length > 1) {
+      urlApplied.current = true;
+      const params = new URLSearchParams(window.location.search);
+      const sharedBase = params.get("base");
+      const sharedHead = params.get("head");
+      if (sharedBase && runs.some((item) => item.id === sharedBase)) nextBase = sharedBase;
+      if (sharedHead && runs.some((item) => item.id === sharedHead)) nextHead = sharedHead;
+      replaceParam("base", nextBase || null);
+      replaceParam("head", nextHead || null);
+    }
+    setBaseID(nextBase);
+    setHeadID(nextHead);
+  }, [runs, baseID, headID]);
+
+  useEffect(() => {
+    if (!policyID || !baseID || !headID || baseID === headID) {
+      setData(null);
+      setError("");
+      setBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setBusy(true);
+    setError("");
+    Promise.all([
+      apiClient<PolicyRunResponse>(
+        `/repositories/${repositoryID}/policies/${policyID}/runs/${baseID}`,
+      ),
+      apiClient<PolicyRunResponse>(
+        `/repositories/${repositoryID}/policies/${policyID}/runs/${headID}`,
+      ),
+    ])
+      .then(([base, head]) => {
+        if (!cancelled) setData({ base: base.run, head: head.run });
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : "Could not load the two runs.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repositoryID, policyID, baseID, headID]);
+
+  function choose(which: "base" | "head", value: string) {
+    if (which === "base") {
+      setBaseID(value);
+      replaceParam("base", value || null);
+    } else {
+      setHeadID(value);
+      replaceParam("head", value || null);
+    }
+  }
+
+  async function copyCompareLink() {
+    const url = new URL(window.location.href);
+    if (policyID) url.searchParams.set("policy", policyID);
+    url.searchParams.set("base", baseID);
+    url.searchParams.set("head", headID);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      toast.push({
+        tone: "success",
+        title: "Comparison link copied",
+        description: "Opening it restores both runs.",
+      });
+    } catch {
+      toast.push({ tone: "danger", title: "Clipboard unavailable", description: url.toString() });
+    }
+  }
+
+  if (runs.length < 2) {
+    return (
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Compare runs"
+          description="Any two stored runs for this policy, newest or oldest."
+          icon={<History className="h-4 w-4" aria-hidden="true" />}
+          meta={<Badge>{loading ? "loading" : `${runs.length} stored`}</Badge>}
+        />
+        {loading ? (
+          <p className="px-4 py-8 text-center text-[0.8125rem] text-faint">
+            Loading stored run history…
+          </p>
+        ) : (
+          <EmptyState
+            icon={<ShieldAlert className="h-4 w-4" aria-hidden="true" />}
+            title="Two runs are needed to compare"
+            description="Run the policy again or open a policy with stored history. Comparison is computed from the deterministic outputs, not from a model."
+            className="py-10"
+          />
+        )}
+      </Card>
+    );
+  }
+
+  const delta = data ? compareRuns(data.head, data.base) : null;
+  const baseKeys = data ? new Set(data.base.result.violations.map(violationKey)) : null;
+  const headKeys = data ? new Set(data.head.result.violations.map(violationKey)) : null;
+  const added = data && baseKeys ? data.head.result.violations.filter((v) => !baseKeys.has(violationKey(v))) : [];
+  const resolved = data && headKeys ? data.base.result.violations.filter((v) => !headKeys.has(violationKey(v))) : [];
+
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader
+        title="Compare runs"
+        description="Pick any two stored runs. The head is the newer point of view; deltas are deterministic."
+        icon={<History className="h-4 w-4" aria-hidden="true" />}
+        meta={<Badge>{runs.length} stored</Badge>}
+        action={
+          <Button type="button" size="sm" variant="outline" onClick={() => void copyCompareLink()}>
+            <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy comparison link
+          </Button>
+        }
+      />
+
+      <div className="grid gap-3 border-b border-line px-4 py-3 sm:grid-cols-2">
+        <Field label="Base run" htmlFor="compare-base" hint="The reference point.">
+          <Select
+            id="compare-base"
+            value={baseID || runs[1]?.id || ""}
+            onChange={(event) => choose("base", event.target.value)}
+          >
+            {runs.map((item) => (
+              <option key={item.id} value={item.id}>
+                {runOptionLabel(item)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Head run" htmlFor="compare-head" hint="The run compared against the base.">
+          <Select
+            id="compare-head"
+            value={headID}
+            onChange={(event) => choose("head", event.target.value)}
+          >
+            {runs.map((item) => (
+              <option key={item.id} value={item.id}>
+                {runOptionLabel(item)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+
+      {baseID === headID ? (
+        <p className="border-b border-line px-4 py-3 text-[0.8125rem] leading-relaxed text-muted">
+          Choose two different runs to see what changed.
+        </p>
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="border-b border-line px-4 py-3 text-[0.8125rem] text-danger">
+          {error}
+        </p>
+      ) : null}
+
+      {busy ? (
+        <p className="border-b border-line px-4 py-3 text-[0.8125rem] text-faint">
+          Loading both runs…
+        </p>
+      ) : null}
+
+      {data && delta ? (
+        <>
+          <div className="grid grid-cols-2 divide-x divide-line border-b border-line sm:grid-cols-4">
+            {[
+              {
+                label: "Health",
+                value: signed(delta.score),
+                hint: `${data.base.result.health.score} → ${data.head.result.health.score}`,
+                tone: delta.score < 0 ? "text-danger" : delta.score > 0 ? "text-success" : "text-ink",
+              },
+              {
+                label: "Violations",
+                value: signed(delta.violations),
+                hint: `${data.base.result.violations.length} → ${data.head.result.violations.length}`,
+                tone:
+                  delta.violations > 0
+                    ? "text-danger"
+                    : delta.violations < 0
+                      ? "text-success"
+                      : "text-ink",
+              },
+              {
+                label: "New in head",
+                value: String(added.length),
+                hint: "not present in base",
+                tone: added.length > 0 ? "text-danger" : "text-ink",
+              },
+              {
+                label: "Resolved",
+                value: String(resolved.length),
+                hint: "not present in head",
+                tone: resolved.length > 0 ? "text-success" : "text-ink",
+              },
+            ].map((item) => (
+              <div key={item.label} className="px-4 py-3">
+                <p className="text-[0.75rem] uppercase tracking-[0.1em] text-faint">{item.label}</p>
+                <p className={`tabular mt-1 font-display text-[1.05rem] font-semibold leading-none ${item.tone}`}>
+                  {item.value}
+                </p>
+                <p className="mt-1 truncate font-mono text-[0.75rem] text-faint">{item.hint}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid gap-0 divide-y divide-line lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+            <CompareList
+              title="New in head"
+              description="Rules that fail in the head run but passed in the base."
+              items={added}
+              repositoryID={repositoryID}
+              empty="No new violations."
+              markNew
+            />
+            <CompareList
+              title="Resolved"
+              description="Rules that failed in the base run but pass in the head."
+              items={resolved}
+              repositoryID={repositoryID}
+              empty="No resolved violations."
+            />
+          </div>
+
+          <p className="border-t border-line px-4 py-2.5 font-mono text-[0.75rem] text-faint">
+            base {data.base.commit_sha ? data.base.commit_sha.slice(0, 7) : "working"} ·{" "}
+            {formatDateTime(data.base.created_at)} → head{" "}
+            {data.head.commit_sha ? data.head.commit_sha.slice(0, 7) : "working"} ·{" "}
+            {formatDateTime(data.head.created_at)}
+          </p>
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
+function CompareList({
+  title,
+  description,
+  items,
+  repositoryID,
+  empty,
+  markNew = false,
+}: {
+  title: string;
+  description: string;
+  items: Violation[];
+  repositoryID: string;
+  empty: string;
+  markNew?: boolean;
+}) {
+  const shown = items.slice(0, 12);
+  return (
+    <section className="min-w-0">
+      <div className="px-4 pb-2 pt-3">
+        <p className="flex items-baseline gap-2">
+          <span className="text-[0.875rem] font-medium text-ink">{title}</span>
+          <Badge mono>{items.length}</Badge>
+        </p>
+        <p className="mt-0.5 text-[0.75rem] leading-relaxed text-faint">{description}</p>
+      </div>
+      {items.length === 0 ? (
+        <p className="px-4 pb-4 text-[0.8125rem] text-faint">{empty}</p>
+      ) : (
+        <ul className="divide-y divide-line/70 border-t border-line">
+          {shown.map((violation, index) => (
+            <ViolationRow
+              key={`${violationKey(violation)}-${index}`}
+              repositoryID={repositoryID}
+              violation={violation}
+              isNew={markNew}
+            />
+          ))}
+        </ul>
+      )}
+      {items.length > shown.length ? (
+        <p className="border-t border-line px-4 py-2 text-[0.75rem] text-faint">
+          Showing {shown.length} of {items.length}. The exported run keeps every violation.
+        </p>
+      ) : null}
+    </section>
   );
 }

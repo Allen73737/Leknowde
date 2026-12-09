@@ -23,6 +23,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { apiClient, apiPost, apiPut } from "@/lib/client-api";
 import { isApiError } from "@/lib/api-error";
 import { cn } from "@/lib/format";
+import { useUnsavedChangesGuard } from "@/lib/use-unsaved-guard";
 import type { AboutMetadata, ReadmeResponse, SaveAboutResponse, SaveReadmeResponse } from "@/lib/types";
 
 const TOPIC_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
@@ -69,6 +70,13 @@ export function ReadmeStudio({ repositoryID, initial }: { repositoryID: string; 
     description !== data.about.description ||
     topics.length !== data.about.topics.length ||
     topics.some((topic, index) => topic !== data.about.topics[index]);
+
+  useUnsavedChangesGuard(aboutDirty, {
+    title: "Leave with unsaved About edits?",
+    description:
+      "The description or topics have not been saved. Leaving now discards those edits; the generated README draft is not affected.",
+    confirmLabel: "Discard and leave",
+  });
 
   function adoptAbout(about: AboutMetadata) {
     setData((current) => ({ ...current, about }));
