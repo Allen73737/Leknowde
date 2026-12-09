@@ -54,7 +54,13 @@ export default async function AuditPage() {
 
       <div className="space-y-3">
         <div className="min-w-0">
-          <AuditTable initial={logs} initialTotal={total} actions={actions} targetTypes={targetTypes} />
+          <AuditTable
+            initial={logs}
+            initialTotal={total}
+            initialNext={result.data.next ?? ""}
+            actions={actions}
+            targetTypes={targetTypes}
+          />
         </div>
 
         <div className="grid gap-3 md:grid-cols-2">

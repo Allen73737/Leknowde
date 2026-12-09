@@ -30,6 +30,13 @@ exact shape of every response.
 | POST | `/auth/forgot-password` | In development, returns the reset token in the response. |
 | POST | `/auth/reset-password` | Consumes a single-use token. |
 | GET | `/auth/me` | User, organisation, preferences. |
+| GET | `/auth/totp` | Whether TOTP is enabled. |
+| POST | `/auth/totp/setup` | Returns a new secret and provisioning URI; not yet active. |
+| POST | `/auth/totp/enable` | Confirms a code and activates TOTP. |
+| POST | `/auth/totp/disable` | Requires the current password. |
+
+`POST /auth/login` accepts an optional `code` once TOTP is enabled; without it
+the response says `totp_required` and no token is issued.
 
 ## Account
 
@@ -37,7 +44,9 @@ exact shape of every response.
 | --- | --- | --- |
 | PATCH | `/users/me` | Display name, avatar URL. |
 | DELETE | `/users/me` | Requires `{confirmation:"DELETE", password:"..."}`. |
-| GET/PUT | `/users/me/preferences` | Theme, default workspace. |
+| GET/PUT | `/users/me/preferences` | Theme, workspace, notification kinds. |
+| GET | `/users/me/sessions` | Active sessions with creation and last-seen time. |
+| POST | `/users/me/sessions/revoke` | `{id}` or `{all:true}`; the current session can be kept. |
 
 ## Workspaces
 
@@ -92,6 +101,23 @@ workspace membership on every call.
 | POST | `/repositories/:id/chat` | Retrieval-first answer; returns evidence even without an LLM. |
 | GET | `/repositories/:id/pull-requests` | Provider PR list (demo = fixtures). |
 | POST | `/repositories/:id/pull-requests/:number/analyze` | Deterministic PR impact + optional narrative. |
+| GET | `/repositories/:id/explain?path=` | Deterministic explanation for a file. |
+| POST | `/repositories/:id/explain/narrative` | Optional model prose over the deterministic payload. |
+| GET/POST | `/repositories/:id/explanations` | List or pin an explanation by `content_sha`. |
+| GET/DELETE | `/repositories/:id/explanations/:pinID` | Read or remove one pin. |
+| GET | `/repositories/:id/contracts` | Extracted API contracts. |
+| GET | `/repositories/:id/contracts/diff` | Contract changes against the previous snapshot. |
+| GET/POST | `/repositories/:id/snapshots` | List or create an architecture snapshot. |
+| GET | `/repositories/:id/snapshots/:snapshotID` | One snapshot. |
+| GET | `/repositories/:id/diff` | Architecture diff between two snapshots. |
+| GET | `/repositories/:id/ownership` | CODEOWNERS-style ownership map. |
+| POST | `/repositories/:id/test-select` | Select affected tests for a path set. |
+| POST | `/repositories/:id/check` | Run an ad-hoc fitness check against a branch or file list. |
+| GET/POST | `/repositories/:id/policies` | List policies / save one. The JSON document is the same one `leknowde check --policy` reads. |
+| GET/DELETE | `/repositories/:id/policies/:policyID` | Read or delete a policy. |
+| POST | `/repositories/:id/policies/:policyID/run` | Run the policy and store the deterministic verdict. |
+| GET | `/repositories/:id/policies/:policyID/runs` | Stored run history. |
+| GET | `/repositories/:id/policies/:policyID/runs/:runID` | One stored run with its `CheckResult`. |
 
 Standalone resources: `GET/PATCH/DELETE /documents/:id`,
 `GET /impact/:id`, `GET /jobs/:id`, `GET /conversations/:id/messages`.
@@ -102,8 +128,15 @@ Standalone resources: `GET/PATCH/DELETE /documents/:id`,
 | --- | --- | --- |
 | GET | `/notifications` | Unread count + rows. |
 | POST | `/notifications/read` | `{ids:[...]}` or `{all:true}`. |
-| GET | `/audit-logs?action=&target_type=` | Most recent 300 events. |
+| GET | `/audit-logs` | Filterable log: `q`, `action`, `target_type`, `actor`, `from`, `to`, `limit`, `cursor`, `facets=1`. Returns `{logs, total, next, actions, target_types}`. |
+| GET | `/audit-logs/export` | CSV for the same filters; bounded at 5,000 rows. |
+| GET | `/audit-logs/verify` | Recomputes the SHA-256 chain and returns `{chain}`. |
+| GET | `/search/symbols?q=` | Organisation-wide symbol search across accessible repositories. |
 | GET | `/dashboard` | Cross-workspace totals and recent repositories. |
+
+`POST /repositories/:id/check` returns a bare `CheckResult` and answers **422**
+when the verdict is a failure, so a CI step can fail on the HTTP status as well
+as on the body.
 
 ## Envelopes worth knowing
 
@@ -121,6 +154,10 @@ Standalone resources: `GET/PATCH/DELETE /documents/:id`,
   states whether a model narrative was generated or why it was not.
 - PR analyze → flat analysis object.
 - chat → `{ conversation_id, completed, answer, notice?, evidence, symbols, strategy, ... }`
+- policies → `{ repository, branch, policies: [{ ...policy, config, latest_run, run_count }] }`
+  where `config` is the JSON document, not a string.
+- policy run → `{ policy, run }`; `run.result` is the stored `CheckResult`.
+- policy runs → `{ policy, runs }` (summaries; fetch one run for violations).
 
 ## Graph node identity
 

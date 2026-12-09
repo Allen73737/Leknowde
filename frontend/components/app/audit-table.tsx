@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -44,6 +44,11 @@ const VIRTUAL_THRESHOLD = 120;
 const ROW_HEIGHT = 60;
 const DETAIL_FALLBACK = 300;
 const OVERSCAN = 8;
+
+/* A shared `?entry=` link may point past the server-rendered first page, so the
+   client walks the cursor for a bounded number of batches before giving up. */
+const ENTRY_PAGE_LIMIT = 150;
+const ENTRY_MAX_PAGES = 10;
 
 function actionTone(action: string): "accent" | "danger" | "warning" | "success" | "neutral" {
   if (action.startsWith("integration.disconnect") || action.startsWith("user.delete") || action.startsWith("repository.delete")) {
@@ -96,17 +101,19 @@ function toQuery(filters: Filters, extra: Record<string, string> = {}): string {
 export function AuditTable({
   initial,
   initialTotal,
+  initialNext,
   actions,
   targetTypes,
 }: {
   initial: AuditLog[];
   initialTotal?: number;
+  initialNext?: string;
   actions: string[];
   targetTypes: string[];
 }) {
   const [logs, setLogs] = useState<AuditLog[]>(initial);
   const [total, setTotal] = useState(initialTotal ?? initial.length);
-  const [next, setNext] = useState("");
+  const [next, setNext] = useState(initialNext ?? "");
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -119,16 +126,11 @@ export function AuditTable({
   const [pdfNote, setPdfNote] = useState("");
   const requestID = useRef(0);
   const firstRun = useRef(true);
+  const entryFollowed = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ top: 0, height: 640 });
   const [detailHeight, setDetailHeight] = useState(DETAIL_FALLBACK);
-
-  /* A shared link can point at one entry. The row is rendered by the windowing
-     effect below, which also scrolls it into view. */
-  useEffect(() => {
-    const entry = new URLSearchParams(window.location.search).get("entry");
-    if (entry) setOpenID(entry);
-  }, []);
+  const [entryNote, setEntryNote] = useState("");
 
   useEffect(() => {
     const node = scrollRef.current;
@@ -182,6 +184,7 @@ export function AuditTable({
       const id = ++requestID.current;
       setLoading(true);
       setError("");
+      setEntryNote("");
       try {
         const query = toQuery(nextFilters, { limit: "150", facets: "1" });
         const response = await apiClient<AuditLogsResponse>(`/audit-logs?${query}`);
@@ -214,6 +217,7 @@ export function AuditTable({
     if (!next || loadingMore) return;
     setLoadingMore(true);
     setError("");
+    setEntryNote("");
     try {
       const query = toQuery(filters, { limit: "150", cursor: next });
       const response = await apiClient<AuditLogsResponse>(`/audit-logs?${query}`);
@@ -225,6 +229,61 @@ export function AuditTable({
       setLoadingMore(false);
     }
   }
+
+  /**
+   * A shared link can name one entry. When it is older than the first batch,
+   * follow the server cursor until it appears, bounded so a long ledger cannot
+   * stall the tab. If it is not found, say so instead of showing a blank page.
+   */
+  const followEntry = useCallback(async (entryID: string) => {
+    const id = ++requestID.current;
+    const collected: AuditLog[] = [];
+    let cursor = "";
+    let searched = 0;
+    let found = false;
+    try {
+      for (let page = 0; page < ENTRY_MAX_PAGES; page += 1) {
+        const query = toQuery(emptyFilters, {
+          limit: String(ENTRY_PAGE_LIMIT),
+          ...(cursor ? { cursor } : {}),
+        });
+        const response = await apiClient<AuditLogsResponse>(`/audit-logs?${query}`);
+        if (requestID.current !== id) return;
+        const batch = response.logs ?? [];
+        searched += batch.length;
+        for (const log of batch) {
+          collected.push(log);
+          if (log.id === entryID) found = true;
+        }
+        setTotal((current) => Math.max(current, response.total ?? 0));
+        cursor = response.next ?? "";
+        if (found || !cursor) break;
+      }
+      if (requestID.current !== id) return;
+      if (found) {
+        setLogs(collected);
+        setNext(cursor);
+        setEntryNote("");
+      } else {
+        setEntryNote(
+          `The linked entry is not among the ${searched} most recent events searched. Narrow the filters or load the ledger further.`,
+        );
+      }
+    } catch (cause) {
+      if (requestID.current === id) {
+        setEntryNote("Could not look up the linked entry.");
+        setError(cause instanceof Error ? cause.message : "Could not look up the linked entry.");
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const entry = new URLSearchParams(window.location.search).get("entry");
+    if (!entry || entryFollowed.current) return;
+    entryFollowed.current = true;
+    setOpenID(entry);
+    if (!initial.some((log) => log.id === entry)) void followEntry(entry);
+  }, [initial, followEntry]);
 
   async function verify() {
     setChainBusy(true);
@@ -526,6 +585,11 @@ export function AuditTable({
             </span>
           ) : null}
           {pdfNote ? <span className="text-accent">{pdfNote}</span> : null}
+          {entryNote ? (
+            <span role="status" className="basis-full leading-relaxed text-warning">
+              {entryNote}
+            </span>
+          ) : null}
         </div>
       </div>
 

@@ -2,8 +2,8 @@
 
 The suite drives the real app through Chromium with Playwright. It covers the
 interaction layer that unit tests cannot reach: confirmation dialogs, keyboard
-navigation, focus restoration, deep links, unsaved-change guards and table
-windowing.
+navigation, focus restoration, deep links, unsaved-change guards, audit table
+windowing and `?entry=` lookup across cursor pages.
 
 ## Requirements
 

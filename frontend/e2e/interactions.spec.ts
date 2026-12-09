@@ -157,6 +157,55 @@ test("README editor guards unsaved About edits on navigation", async ({ page }) 
   await description.fill(original);
 });
 
+test("an entry deep link pages the ledger until the row is found", async ({ page }) => {
+  test.slow();
+  await signIn(page);
+
+  const logs = Array.from({ length: 500 }, (_, index) => ({
+    id: `audit-${index}`,
+    action: index % 2 === 0 ? "auth.login" : "repository.index",
+    target_type: index % 3 === 0 ? "repository" : "user",
+    target_id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    actor_email: "regression@example.com",
+    metadata: JSON.stringify({ sequence: index }),
+    ip: "127.0.0.1",
+    created_at: new Date(Date.now() - index * 60_000).toISOString(),
+    entry_hash: `hash-${index}`,
+  }));
+
+  await page.route("**/api/lk/audit-logs**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/export") || url.pathname.endsWith("/verify")) {
+      await route.continue();
+      return;
+    }
+    const cursor = url.searchParams.get("cursor");
+    const start = cursor === "page-2" ? 300 : cursor === "page-1" ? 150 : 0;
+    const end = Math.min(logs.length, start + 150);
+    const next = end < logs.length ? `page-${end / 150}` : "";
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        logs: logs.slice(start, end),
+        total: logs.length,
+        next,
+        actions: ["auth.login", "repository.index"],
+        target_types: ["user", "repository"],
+      }),
+    });
+  });
+
+  await page.goto("/app/audit?entry=audit-420", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("#audit-audit-420")).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText(/windowed ·/)).toBeVisible();
+  await expect(page.getByText(/not among the/)).toHaveCount(0);
+
+  /* An entry that does not exist must say so, not leave a blank anchor. */
+  await page.goto("/app/audit?entry=missing-entry", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText(/not among the \d+ most recent/)).toBeVisible({ timeout: 25_000 });
+});
+
 test("audit table windows large result sets and still reaches the last row", async ({ page }) => {
   test.slow();
   await signIn(page);

@@ -49,10 +49,11 @@ additive and labelled with provider, model and uncertainty.
 | API end-to-end | `SMOKE_OK checks=57`, including impact-narrative payload acceptance |
 | Intelligence tests | 11 pytest tests pass |
 | Frontend types | `npm run typecheck` → pass |
-| Frontend production build | `npm run build` → 36 route entries (9 prerendered, 27 server-rendered) |
+| Frontend production build | `npm run build` → pass, 42 route files (webpack); `next build --turbopack` also pass |
+| Frontend interaction suite | `npx playwright test` → 10 passed in Chromium against the live stack |
 | Production server | `npm run start` → HTTP 200, signed-in dashboard renders |
 | Browser flows (Chrome, live stack) | register → dashboard → connect demo → index → overview → onboarding (+progress persistence) → twin → assistant (`?q=` prefill, evidence, honest no-provider notice) → notifications mark-read → integrations → settings → audit → legal pages → architecture graph → light/dark toggle; 0 page errors |
-| Responsive audit (headless Chromium, 1920×842 and 390×844) | 24 application and marketing routes plus four auth screens, dark and light: no console/page errors, no text below 12px, no horizontal page overflow; wide tables and code blocks scroll inside their own containers |
+| Responsive audit (headless Chromium, 1920×842 and 390×844) | Application and marketing routes plus the four auth screens, dark and light: no console/page errors, no text below 12px, no horizontal page overflow; wide tables and code blocks scroll inside their own containers |
 | Demo dataset | 19 files, 62 symbols, 92 graph nodes, 158 edges, 18 findings, health 80/"fair", 7 onboarding steps |
 | Impact analysis | score 10 (medium), 14 seeds, 13 affected files on the demo query |
 | Seed data honesty | demo commits/PRs labelled fixtures; demo repo badge on each surface |
@@ -158,24 +159,72 @@ The environment limitations in sections 3 and 8 are unchanged: PostgreSQL,
 Neo4j/Redis, Docker and live model keys were still unavailable, and the report
 does not claim them as exercised.
 
+### 2.3 Guardrails and interaction regression (2026-12-10)
+
+Policy-as-code guardrails were added as a deterministic server-side feature, and
+the interaction layer gained an automated browser suite:
+
+- **Policy storage** — `repository_policies` holds the JSON document used by the
+  console, the API and `leknowde check --policy`; `policy_runs` stores each
+  verdict with health score, violations, commit, branch and pass/fail.
+- **Console** — create, edit, delete, run, and read run history. Comparison of
+  any two runs lists added and resolved violations from the stored results. No
+  model participates in the verdict.
+- **Deep links** — `?policy=`, `?run=`, `?base=` and `?head=` restore state on
+  load and are mirrored with `history.replaceState`. A run selected from history
+  keeps its `run` parameter instead of being dropped by an earlier render.
+- **Exports** — policy JSON, run PDF, and a copyable CI command. The PDF is a
+  readable snapshot of the result, not a signed artifact; chain verification is
+  the audit surface for integrity.
+- **Audit table** — above 120 loaded rows the table renders a window with spacer
+  rows and a measured open-detail row. The server-rendered first page now passes
+  its cursor, so "Load older events" works immediately rather than only after a
+  filter change. A `?entry=` link pages the ledger through the server cursor
+  (bounded at 10 × 150 rows) until the row is found, then opens and scrolls to
+  it; if it is not found, the UI says so rather than showing an empty anchor.
+- **Unsaved changes** — `lib/use-unsaved-guard.ts` intercepts same-origin link
+  clicks and `beforeunload` and resolves through the alertdialog. Back/forward
+  cannot be reliably blocked; the hook documents that limitation.
+- **Keyboard repository switcher** — the section disclosure uses roving
+  tabindex with Arrow Up/Down, Home, End and Escape returning focus to the
+  trigger. It is a disclosure, not a `menu`, so no ARIA role overpromises.
+- **Regression suite** — `frontend/playwright.config.ts` and `frontend/e2e/`
+  cover login, the confirm dialog, palette focus trap, user menu, repository
+  keyboard navigation, guardrail deep links, README unsaved guard, audit
+  windowing (500 intercepted rows) and the public mobile menu.
+
+Verification for this increment: `tsc --noEmit` clean; `npm run build` and
+`next build --turbopack` clean; 10/10 Playwright tests passed; manual pass at
+1440px and 390px with no horizontal overflow and no console errors. The entry
+deep link was also checked against the real ledger: 235 events across two cursor
+pages, the linked row opened, the URL kept `?entry=`, and no error was logged.
+The suite needs a live API, the app and a seeded account; without those it skips
+authenticated specs. A CI workflow (`.github/workflows/ci.yml`) runs Go
+build/vet/test, pytest, typecheck and the production build, but it has not yet
+run on GitHub, so no green CI run is claimed.
+
 ## 3. Database schema
 
-26 tables, one schema for SQLite and PostgreSQL (UUID ids as `TEXT`,
+34 tables, one schema for SQLite and PostgreSQL (UUID ids as `TEXT`,
 timestamps as RFC3339 `TEXT`, booleans as `INTEGER`).
 
 | Group | Tables |
 | --- | --- |
-| Identity | `users`, `user_preferences`, `password_resets` |
+| Identity | `users`, `user_preferences`, `password_resets`, `user_sessions` |
 | Organisations & access | `organizations`, `organization_members`, `workspaces`, `workspace_members` |
 | Sources | `repository_connections`, `integrations`, `repositories`, `repository_branches` |
-| Indexed content | `repository_files`, `code_symbols`, `commits`, `embeddings` |
+| Indexed content | `repository_files`, `code_symbols`, `commits`, `commit_files`, `embeddings` |
 | Graph | `graph_nodes`, `graph_edges` |
-| Analysis | `analysis_findings`, `impact_reports`, `generated_documents` |
+| Analysis | `analysis_findings`, `impact_reports`, `generated_documents`, `pinned_explanations` |
+| Contracts & snapshots | `api_contracts`, `architecture_snapshots`, `repository_about` |
+| Guardrails | `repository_policies`, `policy_runs` |
 | Assistant | `conversations`, `messages` |
 | Operations | `indexing_jobs`, `notifications`, `audit_logs`, `schema_migrations` |
 
-Migrations are embedded in the Go binary (`backend/migrations/0001_core.sql`,
-`0002_repository_parser.sql`) and applied idempotently on start.
+Migrations are embedded in the Go binary (`backend/migrations/0001_core.sql`
+through `0007_guardrails.sql`) and applied idempotently on start. All seven were
+applied and exercised against SQLite; the PostgreSQL path shares the same schema
+but was not run here.
 
 ## 4. GitHub integration status
 
@@ -279,4 +328,6 @@ tamper-evident; legal pages are templates requiring review.
    pgvector migration once vector volume justifies it.
 7. Add webhook-driven re-indexing and PR annotations.
 8. Obtain legal review of the privacy/terms templates.
-9. Add CI: go build/vet/test, pytest, typecheck, build, smoke.
+9. CI: a workflow now covers go build/vet/test, pytest, typecheck and the
+   production build. Run it on GitHub once, then add the API smoke script and a
+   seeded Playwright job with service containers.

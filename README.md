@@ -93,7 +93,8 @@ PostgreSQL notes and reverse-proxy guidance.
 ## What is implemented
 
 All of the following was exercised in a real browser session against the
-running stack, with zero page errors, plus a 57-assertion API smoke test.
+running stack, with zero page errors, plus a 57-assertion API smoke test and a
+ten-test Playwright interaction suite.
 
 ### Public site
 - `/` — product narrative, live evidence/citation treatment, graph context.
@@ -125,10 +126,10 @@ running stack, with zero page errors, plus a 57-assertion API smoke test.
   one hairline tab strip with a sliding active rule, edge arrows when the twelve
   sections overflow, and a live indexing strip that appears only while a job is
   queued, running or failed.
-- Responsive audit at 1920×842 and 390×844, dark and light: 36 application and
-  marketing routes plus the four auth screens, zero console/page errors, zero
-  horizontal page overflow. Wide tables and code blocks scroll inside their own
-  containers rather than pushing the page.
+- Responsive audit at 1920×842 and 390×844, dark and light: 36 page routes plus
+  the API route handlers, zero console/page errors, zero horizontal page
+  overflow. Wide tables and code blocks scroll inside their own containers
+  rather than pushing the page.
 
 ### Application
 - Dashboard reduced to four blocks: a workspace pulse line, four computed
@@ -159,9 +160,30 @@ running stack, with zero page errors, plus a 57-assertion API smoke test.
 - Digital twin: queryable static graph projection with node-kind statistics and
   explicit "not a simulation" wording.
 - Pull-request analysis: deterministic change-impact plus optional narrative.
-- Notifications with server-side read state; audit log with filters;
-  integrations with token verification/encryption; account settings including
-  password-reset token flow and confirmed account deletion.
+- Notifications with server-side read state; audit log with filters, SHA-256
+  chain verification, CSV export and an unsigned PDF snapshot of the filtered
+  set, cursor paging, a windowed table above 120 rows, and `?entry=` deep links
+  that page the ledger until the linked row is found; integrations with token
+  verification/encryption; account settings including password-reset token flow
+  and confirmed account deletion.
+
+### Guardrails (policy as code)
+
+- Policies are stored per repository and branch as JSON. The same document is
+  accepted by the console, `leknowde check --policy` and the API, so the rule
+  set has one definition.
+- Each stored run records the deterministic verdict, health score, violations,
+  commit and branch. Two runs of the same policy can be compared; added and
+  resolved violations are computed from the stored results, not by a model.
+- Deep links: `?policy=` and `?run=` open a specific policy and stored run;
+  `?base=` and `?head=` open a comparison. The console updates the query string
+  with `history.replaceState`, so no route round trip is needed and links
+  survive reloads.
+- Exports: policy JSON, a PDF of the run result, and a copyable CI command.
+- The policy editor and the README About editor share one unsaved-changes guard:
+  it intercepts same-origin link clicks and `beforeunload`, and resolves through
+  the accessible alertdialog. Browser back/forward cannot be blocked reliably;
+  the hook documents that limit.
 
 ---
 
@@ -198,6 +220,13 @@ cd ai-services
 cd frontend
 npm run typecheck
 npm run build
+
+# Browser regression suite (needs the live API and app; see frontend/e2e/README.md)
+npm run test:e2e:install
+$env:LK_E2E_EMAIL="you@example.com"
+$env:LK_E2E_PASSWORD="..."
+$env:LK_E2E_REPO_ID="00000000-0000-0000-0000-000000000000"
+npm run test:e2e                        # 10 passed
 ```
 
 Last full run in this environment:
@@ -209,7 +238,8 @@ Last full run in this environment:
 | `backend/scripts/smoke.ps1` | `SMOKE_OK checks=57` |
 | `pytest` (ai-services) | 11 passed |
 | `npm run typecheck` | pass |
-| `npm run build` | pass (36 routes) |
+| `npm run build` | pass (42 route files) |
+| `npx playwright test` | 10 passed (Chromium, live stack) |
 | Browser smoke (Chrome, live stack) | pass, 0 page errors |
 
 ---
@@ -222,6 +252,13 @@ deterministic analysers and the lexical embedding mode.
 Implemented but not exercised here: the PostgreSQL code path (same schema,
 `Rebind` dialect layer) — no PostgreSQL server was available in this
 environment.
+
+The browser regression suite needs a running API, the Next app and a seeded
+account; without `LK_E2E_EMAIL`, `LK_E2E_PASSWORD` and `LK_E2E_REPO_ID` the
+authenticated specs skip rather than pass falsely. A GitHub Actions workflow
+exists at `.github/workflows/ci.yml` (Go build/vet/test, pytest, typecheck,
+production build) but it has not executed on GitHub from this environment, so
+this report does not claim a green CI run.
 
 Not implemented in this build:
 
