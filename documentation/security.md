@@ -44,8 +44,13 @@ written to be checkable against the code, not aspirational.
 
 - CORS is an explicit allowlist (`ALLOWED_ORIGINS`). The development wildcard
   applies only to `http://localhost:*` while `LEKNOWDE_DEV_MODE` is on.
-- The API enforces a per-IP rate limit (`RATE_LIMIT_PER_MINUTE`, default 240/min)
-  and returns `Retry-After` on 429.
+- The API enforces a rate limit (`RATE_LIMIT_PER_MINUTE`, default 240/min) and
+  returns `Retry-After` on 429. Budgets are per credential once its token
+  signature verifies, and per client IP for anonymous traffic. That keeps one
+  signed-in user from throttling colleagues behind a shared office NAT, while
+  login and registration stay on the IP budget. A forged or expired token does
+  not verify, so it cannot be used to dodge that budget. Each session carries
+  its own budget, so this is a flood guard rather than a per-account quota.
 - The intelligence service requires `X-Internal-Token` on every non-health
   route and refuses to start with the default token when
   `ENVIRONMENT=production`.

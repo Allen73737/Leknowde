@@ -203,8 +203,8 @@ Verification for this increment: `tsc --noEmit` clean; `npm run build` and
 deep link was also checked against the real ledger: 236 events across two cursor
 pages, the linked row opened, the URL kept `?entry=`, and no error was logged.
 The suite needs a live API, the app and a seeded account; without those it skips
-authenticated specs, and the API must allow more than its default 240
-requests/min for a full run. A CI workflow (`.github/workflows/ci.yml`) runs Go
+authenticated specs. A full run fits the default rate limit because budgets are
+per signed-in session. A CI workflow (`.github/workflows/ci.yml`) runs Go
 build/vet/test, pytest, typecheck and the production build, but it has not yet
 run on GitHub, so no green CI run is claimed.
 
@@ -269,9 +269,9 @@ runtime-tested.
 Verified in code and behaviour: bcrypt cost 12; JWT HS256 with 12-hour expiry;
 JWT held only in an httpOnly cookie by the BFF; workspace-scoped access checks
 on every repository route; AES-256-GCM provider-token encryption; single-use
-OAuth state; per-IP rate limiting; explicit CORS allowlist; audit logging of
-security-relevant actions; prompt-injection fencing of retrieved content; no
-repository code execution; honest no-provider behaviour.
+OAuth state; per-credential and per-IP rate limiting; explicit CORS allowlist;
+audit logging of security-relevant actions; prompt-injection fencing of
+retrieved content; no repository code execution; honest no-provider behaviour.
 
 Known gaps: no 2FA; no JWT revocation list; rate limiter is per-process; cookie
 `secure` flag not set for production HTTPS; password reset token is returned in

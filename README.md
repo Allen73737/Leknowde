@@ -226,8 +226,7 @@ npm run test:e2e:install
 $env:LK_E2E_EMAIL="you@example.com"
 $env:LK_E2E_PASSWORD="..."
 $env:LK_E2E_REPO_ID="00000000-0000-0000-0000-000000000000"
-# The API allows 240 requests/min per IP by default; start it with a higher
-# RATE_LIMIT_PER_MINUTE so a full suite run is not throttled.
+# Budgets are per signed-in session, so the suite runs on the default limit.
 npm run test:e2e                        # 11 passed
 ```
 

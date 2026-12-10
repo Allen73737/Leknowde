@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -218,8 +220,7 @@ func (s *Server) rateLimit() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		key := c.ClientIP()
-		if !s.limiter.allow(key) {
+		if !s.limiter.allow(s.rateLimitKey(c)) {
 			c.Header("Retry-After", "60")
 			fail(c, http.StatusTooManyRequests, "rate_limited", "Too many requests. Try again shortly.")
 			c.Abort()
@@ -229,14 +230,38 @@ func (s *Server) rateLimit() gin.HandlerFunc {
 	}
 }
 
+// rateLimitKey separates signed-in traffic from anonymous traffic. A budget is
+// per credential once its signature verifies, so one person's burst cannot
+// throttle a colleague behind the same office NAT. Forged or expired tokens
+// fail verification and fall back to the IP bucket, so the anonymous limit -
+// which protects login against brute force - cannot be dodged by inventing a
+// token.
+func (s *Server) rateLimitKey(c *gin.Context) string {
+	raw := authToken(c)
+	if raw != "" {
+		if _, err := s.auth.Parse(raw); err == nil {
+			sum := sha256.Sum256([]byte(raw))
+			return "session:" + hex.EncodeToString(sum[:12])
+		}
+	}
+	return "ip:" + c.ClientIP()
+}
+
+// authToken reads the bearer header first, then the browser cookie the BFF
+// sets. Both requireAuth and the rate limiter use this one source.
+func authToken(c *gin.Context) string {
+	if raw := auth.BearerToken(c.GetHeader("Authorization")); raw != "" {
+		return raw
+	}
+	if cookie, err := c.Cookie("lk_session"); err == nil {
+		return cookie
+	}
+	return ""
+}
+
 func (s *Server) requireAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		raw := auth.BearerToken(c.GetHeader("Authorization"))
-		if raw == "" {
-			if cookie, err := c.Cookie("lk_session"); err == nil {
-				raw = cookie
-			}
-		}
+		raw := authToken(c)
 		if raw == "" {
 			fail(c, http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
 			c.Abort()
@@ -278,8 +303,8 @@ func (s *Server) audit(c *gin.Context, action, targetType, targetID, metadata st
 	s.store.Audit(c.Request.Context(), c.GetString("userID"), c.GetString("orgID"), action, targetType, targetID, metadata, c.ClientIP(), c.Request.UserAgent())
 }
 
-func userID(c *gin.Context) string { return c.GetString("userID") }
-func orgID(c *gin.Context) string  { return c.GetString("orgID") }
+func userID(c *gin.Context) string    { return c.GetString("userID") }
+func orgID(c *gin.Context) string     { return c.GetString("orgID") }
 func sessionID(c *gin.Context) string { return c.GetString("sessionID") }
 
 // ---------------------------------------------------------------------------
@@ -318,8 +343,11 @@ func (r *rateLimiter) allow(key string) bool {
 	}
 	r.hits[key] = append(kept, now)
 	if len(r.hits) > 10000 {
-		for k := range r.hits {
-			if len(r.hits[k]) == 0 {
+		/* Timestamps are appended in order, so the last entry is the newest.
+		   Keys whose newest hit has aged out are dropped; without this the map
+		   keeps every address it has ever seen. */
+		for k, stamps := range r.hits {
+			if len(stamps) == 0 || stamps[len(stamps)-1].Before(cutoff) {
 				delete(r.hits, k)
 			}
 		}
@@ -478,18 +506,18 @@ func (s *Server) handleMeta(c *gin.Context) {
 		"version":     "1.0.0",
 		"api_version": "v1",
 		"capabilities": gin.H{
-			"repository_indexing":  true,
-			"static_analysis":      true,
-			"dependency_graph":     true,
-			"impact_analysis":      true,
-			"living_documentation": true,
-			"pr_intelligence":      true,
-			"digital_twin":         true,
-			"api_contracts":        true,
-			"architecture_snapshot":true,
-			"ownership":            true,
-			"test_selection":       true,
-			"ci_gate":              true,
+			"repository_indexing":   true,
+			"static_analysis":       true,
+			"dependency_graph":      true,
+			"impact_analysis":       true,
+			"living_documentation":  true,
+			"pr_intelligence":       true,
+			"digital_twin":          true,
+			"api_contracts":         true,
+			"architecture_snapshot": true,
+			"ownership":             true,
+			"test_selection":        true,
+			"ci_gate":               true,
 		},
 		"llm":        gin.H{"configured": aiErr == nil && aiStatus.LLM.Configured, "provider": aiStatus.LLM.Provider, "model": aiStatus.LLM.Model, "reason": aiStatus.LLM.Reason},
 		"embeddings": gin.H{"mode": aiStatus.Embeddings.Mode, "model": aiStatus.Embeddings.Model},
