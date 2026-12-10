@@ -5,6 +5,23 @@ import { useEffect, useRef } from "react";
 
 import { useConfirm } from "@/components/ui/confirm";
 
+type Guard = () => Promise<boolean>;
+
+/**
+ * Guards are registered per mounted editor. Programmatic navigation (the
+ * command palette calls router.push) has no click event to intercept, so it
+ * asks this registry first. With no editor mounted, navigation is immediate.
+ */
+const guards = new Set<Guard>();
+
+/** Resolve true when every active editor agrees that leaving is safe. */
+export async function confirmPendingNavigation(): Promise<boolean> {
+  for (const guard of Array.from(guards)) {
+    if (!(await guard())) return false;
+  }
+  return true;
+}
+
 /**
  * Protects unsaved editor state on in-app navigation and browser unload.
  *
@@ -35,6 +52,26 @@ export function useUnsavedChangesGuard(
       asking.current = false;
       return;
     }
+
+    const guard: Guard = async () => {
+      if (bypass.current) return true;
+      if (asking.current) return false;
+      asking.current = true;
+      try {
+        const approved = await confirm({
+          title,
+          description,
+          confirmLabel: confirmLabel ?? "Discard and leave",
+          cancelLabel,
+          tone: "danger",
+        });
+        if (approved) bypass.current = true;
+        return approved;
+      } finally {
+        asking.current = false;
+      }
+    };
+    guards.add(guard);
 
     function onBeforeUnload(event: BeforeUnloadEvent) {
       if (bypass.current) return;
@@ -86,6 +123,7 @@ export function useUnsavedChangesGuard(
     window.addEventListener("beforeunload", onBeforeUnload);
     document.addEventListener("click", onClick, true);
     return () => {
+      guards.delete(guard);
       window.removeEventListener("beforeunload", onBeforeUnload);
       document.removeEventListener("click", onClick, true);
     };

@@ -31,6 +31,7 @@ import { useToast } from "@/components/ui/toast";
 import { apiClient, apiPost } from "@/lib/client-api";
 import { cn } from "@/lib/format";
 import { currentTheme, toggleTheme } from "@/lib/theme";
+import { confirmPendingNavigation } from "@/lib/use-unsaved-guard";
 import { accountNav, repoNav, workspaceNav } from "@/lib/nav";
 import type {
   DashboardResponse,
@@ -311,10 +312,18 @@ export function CommandPalette({
     (href: string, label: string) => {
       remember(label, href);
       close();
-      if (href !== pathname) startRouteProgress();
-      router.push(href);
+      const target = new URL(href, window.location.origin);
+      const sameView =
+        target.pathname === window.location.pathname && target.search === window.location.search;
+      void (async () => {
+        /* Command selection bypasses anchor clicks, so ask any dirty editor
+           before the router replaces the page. */
+        if (!sameView && !(await confirmPendingNavigation())) return;
+        if (target.pathname !== window.location.pathname) startRouteProgress();
+        router.push(href);
+      })();
     },
-    [close, pathname, remember, router],
+    [close, remember, router],
   );
 
   const commands = useMemo<Item[]>(() => {

@@ -93,8 +93,8 @@ PostgreSQL notes and reverse-proxy guidance.
 ## What is implemented
 
 All of the following was exercised in a real browser session against the
-running stack, with zero page errors, plus a 57-assertion API smoke test and a
-ten-test Playwright interaction suite.
+running stack, with zero page errors, plus a 62-assertion API smoke test and an
+eleven-test Playwright interaction suite.
 
 ### Public site
 - `/` — product narrative, live evidence/citation treatment, graph context.
@@ -226,7 +226,9 @@ npm run test:e2e:install
 $env:LK_E2E_EMAIL="you@example.com"
 $env:LK_E2E_PASSWORD="..."
 $env:LK_E2E_REPO_ID="00000000-0000-0000-0000-000000000000"
-npm run test:e2e                        # 10 passed
+# The API allows 240 requests/min per IP by default; start it with a higher
+# RATE_LIMIT_PER_MINUTE so a full suite run is not throttled.
+npm run test:e2e                        # 11 passed
 ```
 
 Last full run in this environment:
@@ -235,11 +237,11 @@ Last full run in this environment:
 | --- | --- |
 | `go build ./...` | pass |
 | `go vet ./...` | pass |
-| `backend/scripts/smoke.ps1` | `SMOKE_OK checks=57` |
+| `backend/scripts/smoke.ps1` | `SMOKE_OK checks=62` |
 | `pytest` (ai-services) | 11 passed |
 | `npm run typecheck` | pass |
 | `npm run build` | pass (42 route files) |
-| `npx playwright test` | 10 passed (Chromium, live stack) |
+| `npx playwright test` | 11 passed (Chromium, live stack) |
 | Browser smoke (Chrome, live stack) | pass, 0 page errors |
 
 ---

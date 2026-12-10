@@ -206,6 +206,30 @@ test("an entry deep link pages the ledger until the row is found", async ({ page
   await expect(page.getByText(/not among the \d+ most recent/)).toBeVisible({ timeout: 25_000 });
 });
 
+test("command palette navigation also respects unsaved edits", async ({ page }) => {
+  await signIn(page);
+  await repoPath(page, "readme");
+  const description = page.locator("textarea").first();
+  await expect(description).toBeVisible();
+  const original = await description.inputValue();
+  await description.fill(`${original} (palette check)`);
+
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await expect(palette).toBeVisible();
+  await page.getByRole("combobox", { name: "Search or command" }).fill("Dashboard");
+  await page.getByRole("option", { name: /Dashboard/ }).first().click();
+
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(/unsaved/i);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`/repositories/${REPOSITORY_ID}/readme`));
+
+  await description.fill(original);
+});
+
 test("audit table windows large result sets and still reaches the last row", async ({ page }) => {
   test.slow();
   await signIn(page);

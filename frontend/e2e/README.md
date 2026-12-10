@@ -40,6 +40,16 @@ Optional variables:
 Without the three credentials the authenticated specs are skipped with a
 message; the public mobile spec still runs.
 
+The API applies a global per-IP request limit (`RATE_LIMIT_PER_MINUTE`,
+default 240). Eleven browser specs exceed that inside one minute, so start the
+local API with a higher value for a full run:
+
+```powershell
+$env:RATE_LIMIT_PER_MINUTE="3000"; .\bin\leknowde-server.exe
+```
+
+That raise applies to the test backend only; the shipped default stays 240.
+
 The audit-windowing spec intercepts the browser-side audit request with 500
 deterministic rows. That response is test data only; it never touches the
 database or the product UI outside the test browser.

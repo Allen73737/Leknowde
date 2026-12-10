@@ -183,23 +183,28 @@ the interaction layer gained an automated browser suite:
   (bounded at 10 × 150 rows) until the row is found, then opens and scrolls to
   it; if it is not found, the UI says so rather than showing an empty anchor.
 - **Unsaved changes** — `lib/use-unsaved-guard.ts` intercepts same-origin link
-  clicks and `beforeunload` and resolves through the alertdialog. Back/forward
-  cannot be reliably blocked; the hook documents that limitation.
+  clicks and `beforeunload` and resolves through the alertdialog. It also
+  registers each dirty editor in a small guard list, so the command palette —
+  which calls `router.push` without a click — asks the same question instead of
+  silently discarding edits. Back/forward cannot be reliably blocked; the hook
+  documents that limitation.
 - **Keyboard repository switcher** — the section disclosure uses roving
   tabindex with Arrow Up/Down, Home, End and Escape returning focus to the
   trigger. It is a disclosure, not a `menu`, so no ARIA role overpromises.
 - **Regression suite** — `frontend/playwright.config.ts` and `frontend/e2e/`
   cover login, the confirm dialog, palette focus trap, user menu, repository
-  keyboard navigation, guardrail deep links, README unsaved guard, audit
-  windowing (500 intercepted rows) and the public mobile menu.
+  keyboard navigation, guardrail deep links, README unsaved guard, palette
+  navigation through the same unsaved guard, audit windowing (500 intercepted
+  rows) and the public mobile menu.
 
 Verification for this increment: `tsc --noEmit` clean; `npm run build` and
-`next build --turbopack` clean; 10/10 Playwright tests passed; manual pass at
+`next build --turbopack` clean; 11/11 Playwright tests passed; manual pass at
 1440px and 390px with no horizontal overflow and no console errors. The entry
-deep link was also checked against the real ledger: 235 events across two cursor
+deep link was also checked against the real ledger: 236 events across two cursor
 pages, the linked row opened, the URL kept `?entry=`, and no error was logged.
 The suite needs a live API, the app and a seeded account; without those it skips
-authenticated specs. A CI workflow (`.github/workflows/ci.yml`) runs Go
+authenticated specs, and the API must allow more than its default 240
+requests/min for a full run. A CI workflow (`.github/workflows/ci.yml`) runs Go
 build/vet/test, pytest, typecheck and the production build, but it has not yet
 run on GitHub, so no green CI run is claimed.
 
