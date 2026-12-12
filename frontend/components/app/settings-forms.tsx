@@ -8,6 +8,7 @@ import {
   Bell,
   Check,
   Copy,
+  Download,
   KeyRound,
   Loader2,
   Mail,
@@ -64,9 +65,18 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
   const [resetFeedback, setResetFeedback] = useState<Feedback>(null);
   const [devToken, setDevToken] = useState("");
 
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState<Feedback>(null);
+
   const [sessions, setSessions] = useState<SessionsResponse | null>(null);
   const [sessionBusy, setSessionBusy] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState("");
+
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<Feedback>(null);
 
   const [totp, setTotp] = useState<TOTPStatusResponse | null>(null);
   const [totpSecret, setTotpSecret] = useState("");
@@ -172,6 +182,36 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
     );
   }
 
+  async function changePassword(event: React.FormEvent) {
+    event.preventDefault();
+    setPasswordFeedback(null);
+    if (newPassword !== confirmNewPassword) {
+      setPasswordFeedback({ tone: "danger", message: "The new passwords do not match." });
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      await apiClient("/users/me/password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+      });
+      setPasswordFeedback({ tone: "success", message: "Password changed. Other devices were signed out." });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      const refreshed = await apiClient<SessionsResponse>("/users/me/sessions").catch(() => null);
+      if (refreshed) setSessions(refreshed);
+      toast.push({ tone: "success", title: "Password updated", description: "Other sessions were signed out." });
+    } catch (cause) {
+      setPasswordFeedback({
+        tone: "danger",
+        message: cause instanceof Error ? cause.message : "Could not change the password.",
+      });
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
   async function sendReset() {
     setResetBusy(true);
     setResetFeedback(null);
@@ -193,7 +233,7 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
         tone: "success",
         message:
           payload.message ??
-          "If the account exists, a reset token was generated. Email delivery is not configured in this build.",
+          "If an account exists for that address, a reset link has been sent.",
       });
     } catch (cause) {
       setResetFeedback({
@@ -284,6 +324,29 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
       toast.push({ title: "Copied" });
     } catch {
       toast.push({ tone: "danger", title: "Copy failed", description: "Select the text and copy it manually." });
+    }
+  }
+
+  async function exportAccount() {
+    setExportBusy(true);
+    setExportFeedback(null);
+    try {
+      const data = await apiClient<Record<string, unknown>>("/users/me/export");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `leknowde-account-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setExportFeedback({ tone: "success", message: "Export downloaded." });
+    } catch (cause) {
+      setExportFeedback({
+        tone: "danger",
+        message: cause instanceof Error ? cause.message : "Could not build the export.",
+      });
+    } finally {
+      setExportBusy(false);
     }
   }
 
@@ -687,35 +750,92 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
         <Card className="flex flex-col">
           <CardHeader
             title="Password"
-            description="There is no authenticated password-change endpoint in this build. Use the reset flow."
+            description="Changing it signs out every other device. Reset links stop working too."
             icon={<KeyRound className="h-4 w-4" aria-hidden="true" />}
           />
-          <div className="flex flex-1 flex-col gap-3 px-4 py-3">
-            <p className="text-[0.8125rem] leading-relaxed text-muted">
-              A reset token is generated for <span className="font-mono text-ink">{me.user.email}</span>. No email
-              provider is configured, so development builds return the token here. In production, wire an email
-              transport and remove the development-only response field.
-            </p>
-            {devToken ? (
-              <InlineNotice tone="warning" title="Development reset token">
-                <p className="break-all font-mono text-[0.75rem]">{devToken}</p>
-                <Link
-                  href={`/reset-password?token=${encodeURIComponent(devToken)}`}
-                  className="mt-2 inline-block text-[0.8125rem] text-accent hover:underline"
-                >
-                  Continue to reset password →
-                </Link>
+          <form onSubmit={changePassword} className="flex flex-1 flex-col gap-3 px-4 py-3">
+            <Field label="Current password" htmlFor="current-password">
+              <Input
+                id="current-password"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                required
+              />
+            </Field>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label="New password" htmlFor="new-password">
+                <Input
+                  id="new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Confirm new password" htmlFor="confirm-password">
+                <Input
+                  id="confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  value={confirmNewPassword}
+                  onChange={(event) => setConfirmNewPassword(event.target.value)}
+                  required
+                />
+              </Field>
+            </div>
+            {passwordFeedback ? (
+              <InlineNotice tone={passwordFeedback.tone === "success" ? "success" : "danger"}>
+                {passwordFeedback.message}
               </InlineNotice>
             ) : null}
-            {resetFeedback ? (
-              <InlineNotice tone={resetFeedback.tone === "success" ? "success" : "danger"}>
-                {resetFeedback.message}
-              </InlineNotice>
-            ) : null}
-            <Button type="button" size="sm" variant="outline" loading={resetBusy} onClick={() => void sendReset()} className="mt-auto self-start">
-              <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Generate reset token
+            <Button
+              type="submit"
+              size="sm"
+              loading={passwordBusy}
+              disabled={!currentPassword || !newPassword || !confirmNewPassword}
+              className="self-start"
+            >
+              Update password
             </Button>
-          </div>
+            <div className="mt-auto border-t border-line/60 pt-3">
+              <p className="text-[0.8125rem] leading-relaxed text-muted">
+                Forgot it? A reset link is emailed to <span className="font-mono text-ink">{me.user.email}</span> when
+                SMTP is configured. Without a mail relay the API logs a warning, and development builds return the
+                token here so the flow stays testable.
+              </p>
+              {devToken ? (
+                <InlineNotice tone="warning" title="Development reset token">
+                  <p className="break-all font-mono text-[0.75rem]">{devToken}</p>
+                  <Link
+                    href={`/reset-password?token=${encodeURIComponent(devToken)}`}
+                    className="mt-2 inline-block text-[0.8125rem] text-accent hover:underline"
+                  >
+                    Continue to reset password →
+                  </Link>
+                </InlineNotice>
+              ) : null}
+              {resetFeedback ? (
+                <InlineNotice tone={resetFeedback.tone === "success" ? "success" : "danger"}>
+                  {resetFeedback.message}
+                </InlineNotice>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                loading={resetBusy}
+                onClick={() => void sendReset()}
+                className="mt-2 self-start px-0"
+              >
+                <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Send a reset link instead
+              </Button>
+            </div>
+          </form>
         </Card>
 
         <Card className="flex flex-col">
@@ -744,6 +864,41 @@ export function SettingsForms({ me, workspaces }: { me: MeResponse; workspaces: 
           </div>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader
+          title="Your data"
+          description="A machine-readable copy of everything this account holds."
+          icon={<Download className="h-4 w-4" aria-hidden="true" />}
+        />
+        <div className="flex flex-col gap-3 px-4 py-3">
+          <p className="text-[0.8125rem] leading-relaxed text-muted">
+            The export contains your profile, preferences, sessions (IP, device label and timestamps — never tokens),
+            workspaces, repositories, saved searches, email subscriptions, your 500 most recent notifications and up to
+            2,000 audit entries from your organization — including actions by other members, which is what the ledger
+            actually stores.
+          </p>
+          <p className="text-[0.8125rem] leading-relaxed text-muted">
+            It never contains credentials: no password hash, authenticator secret, recovery codes, session tokens or
+            repository provider tokens.
+          </p>
+          {exportFeedback ? (
+            <InlineNotice tone={exportFeedback.tone === "success" ? "success" : "danger"}>
+              {exportFeedback.message}
+            </InlineNotice>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            loading={exportBusy}
+            onClick={() => void exportAccount()}
+            className="self-start"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" /> Download account JSON
+          </Button>
+        </div>
+      </Card>
 
       <Card className="border-danger/30">
         <CardHeader

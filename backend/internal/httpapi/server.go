@@ -19,6 +19,7 @@ import (
 	"github.com/leknowde/platform/backend/internal/auth"
 	"github.com/leknowde/platform/backend/internal/config"
 	"github.com/leknowde/platform/backend/internal/index"
+	"github.com/leknowde/platform/backend/internal/mailer"
 	"github.com/leknowde/platform/backend/internal/platform"
 	"github.com/leknowde/platform/backend/internal/secure"
 	"github.com/leknowde/platform/backend/internal/store"
@@ -33,22 +34,28 @@ type Server struct {
 	log      *slog.Logger
 	limiter  *rateLimiter
 	oauth    *oauthStateStore
+	mail     *mailer.Mailer
+	metrics  *metricsRegistry
 }
 
-func NewServer(cfg config.Config, st *store.Store, mgr *auth.Manager, ai *aiclient.Client, pipeline *index.Pipeline, log *slog.Logger) *Server {
-	return &Server{cfg: cfg, store: st, auth: mgr, ai: ai, pipeline: pipeline, log: log,
-		limiter: newRateLimiter(cfg.RateLimitPerMin), oauth: newOAuthStateStore()}
+func NewServer(cfg config.Config, st *store.Store, mgr *auth.Manager, ai *aiclient.Client, pipeline *index.Pipeline, mail *mailer.Mailer, log *slog.Logger) *Server {
+	return &Server{cfg: cfg, store: st, auth: mgr, ai: ai, pipeline: pipeline, log: log, mail: mail,
+		limiter: newRateLimiter(cfg.RateLimitPerMin), oauth: newOAuthStateStore(), metrics: newMetricsRegistry()}
 }
 
 // Router builds the complete versioned API surface.
 func (s *Server) Router() http.Handler {
 	r := gin.New()
 	r.Use(gin.Recovery())
+	r.Use(s.requestIDMiddleware())
+	r.Use(s.metricsMiddleware())
 	r.Use(s.requestLogger())
 	r.Use(s.cors())
 	r.Use(s.rateLimit())
 
 	r.GET("/health", s.handleHealth)
+	r.GET("/ready", s.handleReady)
+	r.GET("/metrics", s.handleMetrics)
 	r.GET("/api/v1/health", s.handleHealth)
 	r.GET("/api/v1/meta", s.handleMeta)
 
@@ -65,10 +72,13 @@ func (s *Server) Router() http.Handler {
 		authGroup.POST("/totp/setup", s.requireAuth(), s.handleTOTPSetup)
 		authGroup.POST("/totp/enable", s.requireAuth(), s.handleTOTPEnable)
 		authGroup.POST("/totp/disable", s.requireAuth(), s.handleTOTPDisable)
+		authGroup.POST("/reauth", s.requireAuth(), s.handleReauth)
 
 		users := v1.Group("/users", s.requireAuth())
 		users.PATCH("/me", s.handleUpdateMe)
 		users.DELETE("/me", s.handleDeleteAccount)
+		users.POST("/me/password", s.handleChangePassword)
+		users.GET("/me/export", s.handleExportAccount)
 		users.GET("/me/preferences", s.handleGetPreferences)
 		users.PUT("/me/preferences", s.handleSetPreferences)
 		users.GET("/me/sessions", s.handleListSessions)
@@ -79,7 +89,7 @@ func (s *Server) Router() http.Handler {
 		ws.POST("", s.handleCreateWorkspace)
 		ws.GET("/:id", s.handleGetWorkspace)
 		ws.PATCH("/:id", s.handleUpdateWorkspace)
-		ws.DELETE("/:id", s.handleDeleteWorkspace)
+		ws.DELETE("/:id", s.requireRecentAuth(), s.handleDeleteWorkspace)
 		ws.GET("/:id/members", s.handleListMembers)
 		ws.POST("/:id/members", s.handleAddMember)
 		ws.DELETE("/:id/members/:userID", s.handleRemoveMember)
@@ -98,7 +108,13 @@ func (s *Server) Router() http.Handler {
 		repos.POST("", s.handleConnectRepository)
 		repos.POST("/demo", s.handleConnectDemo)
 		repos.GET("/:id", s.handleGetRepository)
-		repos.DELETE("/:id", s.handleDeleteRepository)
+		repos.DELETE("/:id", s.requireRecentAuth(), s.handleDeleteRepository)
+		repos.GET("/:id/subscription", s.handleGetSubscription)
+		repos.PUT("/:id/subscription", s.handleSetSubscription)
+		repos.DELETE("/:id/subscription", s.handleDeleteSubscription)
+		repos.GET("/:id/webhook", s.handleGetWebhook)
+		repos.PUT("/:id/webhook", s.handleSetWebhook)
+		repos.DELETE("/:id/webhook", s.handleDeleteWebhook)
 		repos.GET("/:id/branches", s.handleBranches)
 		repos.POST("/:id/index", s.handleStartIndex)
 		repos.GET("/:id/jobs", s.handleListJobs)
@@ -165,6 +181,10 @@ func (s *Server) Router() http.Handler {
 		v1.GET("/audit-logs/export", s.requireAuth(), s.handleAuditExport)
 		v1.GET("/audit-logs/verify", s.requireAuth(), s.handleAuditVerify)
 		v1.GET("/search/symbols", s.requireAuth(), s.handleSearchSymbols)
+		v1.GET("/search/saved", s.requireAuth(), s.handleListSavedSearches)
+		v1.POST("/search/saved", s.requireAuth(), s.handleCreateSavedSearch)
+		v1.DELETE("/search/saved/:id", s.requireAuth(), s.handleDeleteSavedSearch)
+		v1.POST("/webhooks/:provider/:repoID", s.handleProviderWebhook)
 		v1.GET("/dashboard", s.requireAuth(), s.handleDashboard)
 	}
 
@@ -188,6 +208,7 @@ func (s *Server) requestLogger() gin.HandlerFunc {
 			"status", c.Writer.Status(),
 			"duration_ms", time.Since(start).Milliseconds(),
 			"user", c.GetString("userID"),
+			"request_id", c.GetString(requestIDKey),
 		)
 	}
 }
@@ -221,6 +242,7 @@ func (s *Server) rateLimit() gin.HandlerFunc {
 			return
 		}
 		if !s.limiter.allow(s.rateLimitKey(c)) {
+			s.metrics.incRateLimited()
 			c.Header("Retry-After", "60")
 			fail(c, http.StatusTooManyRequests, "rate_limited", "Too many requests. Try again shortly.")
 			c.Abort()
@@ -292,7 +314,11 @@ func (s *Server) requireAuth() gin.HandlerFunc {
 // ---------------------------------------------------------------------------
 
 func fail(c *gin.Context, status int, code, message string) {
-	c.JSON(status, gin.H{"error": code, "message": message})
+	payload := gin.H{"error": code, "message": message}
+	if id := c.GetString(requestIDKey); id != "" {
+		payload["request_id"] = id
+	}
+	c.JSON(status, payload)
 }
 
 func ok(c *gin.Context, data any) {
@@ -443,9 +469,23 @@ func Main() {
 	mgr := auth.NewManager(cfg.JWTSecret)
 	ai := aiclient.New(cfg.AIServiceURL, cfg.AIInternalToken, time.Duration(cfg.AITimeoutSec)*time.Second)
 	pipeline := index.NewPipeline(st, ai, cfg, logger)
+
+	mail, err := mailer.New(mailer.Config{
+		Addr:     cfg.SMTPAddr,
+		From:     cfg.SMTPFrom,
+		Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword,
+		TLS:      cfg.SMTPTLS,
+	})
+	if err != nil {
+		logger.Error("outbound email configuration is invalid", "error", err)
+		os.Exit(1)
+	}
+	pipeline.SetMailer(mail)
 	pipeline.StartWorkers(ctx)
 
-	server := NewServer(cfg, st, mgr, ai, pipeline, logger)
+	server := NewServer(cfg, st, mgr, ai, pipeline, mail, logger)
+	go server.StartMaintenance(ctx)
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           server.Router(),
@@ -470,6 +510,9 @@ func Main() {
 	_ = httpServer.Shutdown(shutdownCtx)
 }
 
+// handleHealth is the liveness probe. It reports database and intelligence
+// status so an operator can see them in one call, but it answers 200 while the
+// process is up: readiness is /ready, which fails when the database is down.
 func (s *Server) handleHealth(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 	defer cancel()
@@ -483,12 +526,8 @@ func (s *Server) handleHealth(c *gin.Context) {
 		aiStatus = status.Status
 		aiDetail = status
 	}
-	code := http.StatusOK
-	if dbStatus != "ok" {
-		code = http.StatusServiceUnavailable
-	}
-	c.JSON(code, gin.H{
-		"status":     map[bool]string{true: "ok", false: "degraded"}[dbStatus == "ok"],
+	c.JSON(http.StatusOK, gin.H{
+		"status":     "ok",
 		"service":    "leknowde-api",
 		"database":   gin.H{"status": dbStatus, "driver": s.store.DB.Dialect},
 		"ai_service": gin.H{"status": aiStatus, "detail": aiDetail},

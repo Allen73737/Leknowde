@@ -21,9 +21,35 @@ func (s *Store) CreateSession(ctx context.Context, userID, ip, ua string) (strin
 		ip = ip[:64]
 	}
 	_, err := s.DB.ExecContext(ctx,
-		`INSERT INTO user_sessions (id, user_id, token_hash, ip, user_agent, created_at, last_seen_at)
-		 VALUES (?,?,?,?,?,?,?)`, id, userID, "", ip, ua, now, now)
+		`INSERT INTO user_sessions (id, user_id, token_hash, ip, user_agent, created_at, last_seen_at, last_auth_at)
+		 VALUES (?,?,?,?,?,?,?,?)`, id, userID, "", ip, ua, now, now, now)
 	return id, err
+}
+
+// MarkSessionAuthenticated records that the person behind this session just
+// proved the password again, which unlocks destructive actions for a short
+// window without asking on every click.
+func (s *Store) MarkSessionAuthenticated(ctx context.Context, sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	_, _ = s.DB.ExecContext(ctx, `UPDATE user_sessions SET last_auth_at = ? WHERE id = ? AND revoked_at IS NULL`,
+		platform.Now(), sessionID)
+}
+
+// SessionAuthenticatedWithin reports whether the session performed a step-up
+// inside the window. Sessions issued before the column existed have an empty
+// value and therefore do not pass until the person confirms once.
+func (s *Store) SessionAuthenticatedWithin(ctx context.Context, sessionID, since string) bool {
+	if sessionID == "" {
+		return false
+	}
+	var last string
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(last_auth_at,'') FROM user_sessions WHERE id = ? AND revoked_at IS NULL`, sessionID).Scan(&last)
+	if err != nil || last == "" {
+		return false
+	}
+	return last >= since
 }
 
 // SetSessionToken records the digest of the issued token. The raw token is

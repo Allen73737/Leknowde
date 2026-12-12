@@ -156,6 +156,13 @@ func (s *Store) SetPassword(ctx context.Context, userID, hash string) error {
 	return err
 }
 
+// InvalidatePasswordResets burns every outstanding reset token for a user. A
+// password change makes older links useless, whether or not they were used.
+func (s *Store) InvalidatePasswordResets(ctx context.Context, userID string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE password_resets SET used = 1 WHERE user_id = ? AND used = 0`, userID)
+	return err
+}
+
 // DeleteUser performs a soft delete plus revocation of stored credentials.
 func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 	now := platform.Now()

@@ -13,9 +13,9 @@ written to be checkable against the code, not aspirational.
   and proxies API calls through `/api/lk/*`. Client JavaScript cannot read it.
 - Login failures return a generic message; the audit log records the attempt
   where a user is known.
-- Password reset uses single-use, expiring tokens. In development the token is
-  returned in the API response because no email provider exists; production
-  builds must wire an email sender before exposing the flow.
+- Password reset uses single-use, expiring tokens. When `SMTP_ADDR` is
+  configured the link is emailed. Without it the API logs a warning, and in
+  development only it echoes the token so the flow stays testable.
 
 ## Authorization
 
@@ -34,11 +34,28 @@ written to be checkable against the code, not aspirational.
   response; the integrations endpoint reports connection status only.
 - Tokens are verified against the provider before storage, so an invalid token
   is not persisted.
+- Push webhook secrets are 32 random bytes, encrypted with the same key. The
+  plaintext is returned exactly once, when created or rotated, and never on a
+  read. Requests are verified before the payload is parsed: GitHub-style
+  `X-Hub-Signature-256` HMAC-SHA256 (constant-time compare) or GitLab's
+  `X-Gitlab-Token`. An unverified or oversized (>1 MiB) delivery is rejected.
 - OAuth uses a single-use `state` value bound to the initiating user and
   organisation, with a 10-minute expiry. The callback redirects to
   `/app/integrations`.
 - LLM and provider API keys are read from the environment by the intelligence
   service only. They are never sent to the browser.
+
+## Step-up re-authentication
+
+- Login records a per-session `last_auth_at`. Deleting a workspace or a
+  repository requires a password confirmation inside `STEP_UP_WINDOW_MINUTES`
+  (default 30); `POST /api/v1/auth/reauth` refreshes it after checking the
+  password and, when enabled, a TOTP code. The window is per session, so
+  confirming on one device does not unlock another.
+- Account deletion and TOTP removal already require the password (and a code)
+  and are not affected by the window.
+- The window is a wall-clock comparison of RFC3339 strings; moving the system
+  clock backwards can extend it, and moving it forwards shortens it.
 
 ## Network boundary
 
@@ -89,17 +106,38 @@ an operator with database access can alter it.
   `MAX_FILES_PER_REPO` and `MAX_FILE_BYTES`). They are not written to disk.
 - Deleting an account cascades its notifications, conversations and documents;
   deleting a repository cascades its files, symbols, graph and analyses.
+- `GET /api/v1/users/me/export` returns one account's own data as JSON. It
+  deliberately omits password hashes, TOTP secrets, recovery codes, session
+  token digests and provider tokens. Audit entries are included for the whole
+  organization, because that is what the ledger stores.
+- Read notifications are deleted after `NOTIFICATION_RETENTION_DAYS` (default
+  30). Unread rows are never pruned, so a digest cannot lose a message.
+- The audit ledger is kept forever by default. Setting `AUDIT_RETENTION_DAYS`
+  deletes entries older than the cutoff; each organization's retained segment is
+  anchored at its oldest surviving row so `/audit-logs/verify` still reports the
+  remaining chain as intact. The pruned prefix is gone: retention is a real
+  deletion, not an archive. Export the ledger first if the prefix matters.
 - No telemetry is sent anywhere. There is no analytics script, no third-party
   font fetch at runtime (fonts are bundled at build), and no outbound webhook.
+  Inbound webhooks exist and only queue indexing.
 
 ## Known gaps
 
-- No email delivery, so password reset and notifications are in-app only.
-- No 2FA, no OAuth sign-in, no session revocation list (JWTs remain valid until
-  expiry; logout is audit-only).
+- Notifications are in-app plus, when SMTP is configured, an optional digest and
+  immediate per-repository email. There is no outbound push/webhook to Slack or
+  similar.
+- No OAuth sign-in (GitHub OAuth is for repository access only) and no WebAuthn.
+  TOTP two-factor with single-use recovery codes is implemented.
+- `/metrics` exposes request counters only (method, status, duration bucket,
+  rate-limited count) — no paths, users or payloads. It is unauthenticated
+  unless `METRICS_TOKEN` is set; do not expose it to the internet without it.
+- Digest and retention sweeps run inside the API process. With several replicas,
+  each replica would attempt the same sweep; the 20-hour digest floor prevents
+  duplicate mail for a single account, but retention may run concurrently.
 - The in-memory rate limiter is per-process. Behind multiple replicas it is
   weaker than the configured number suggests.
-- The session cookie is not `secure` in development; set it for HTTPS.
+- The session cookie omits `secure` in development because development runs on
+  plain HTTP; production builds set it. Serve production over HTTPS.
 - Legal pages are implementation-accurate templates, not reviewed legal advice.
 
 ## Reporting

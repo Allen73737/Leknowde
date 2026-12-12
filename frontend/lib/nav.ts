@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Terminal,
+  Webhook,
   Workflow,
 } from "lucide-react";
 
@@ -137,6 +138,12 @@ const guardrails: RepoNavItem = {
   icon: ShieldAlert,
   description: "Policy-as-code gates and run history",
 };
+const automation: RepoNavItem = {
+  label: "Automation",
+  segment: "automation",
+  icon: Webhook,
+  description: "Email preferences and signed push webhooks",
+};
 const documentation: RepoNavItem = {
   label: "Documentation",
   segment: "documentation",
@@ -156,7 +163,7 @@ export const repoNavPrimary: RepoNavItem[] = [overview, explorer, architecture, 
 /** Everything else, grouped so the tab strip stays readable. */
 export const repoNavGroups: RepoNavGroup[] = [
   { label: "Understand", items: [explain, symbols, dependencies, assistant, onboarding, twin] },
-  { label: "Change intelligence", items: [contracts, snapshots, ownership, testSelect, pullRequests, guardrails] },
+  { label: "Change intelligence", items: [contracts, snapshots, ownership, testSelect, pullRequests, guardrails, automation] },
   { label: "Document", items: [documentation, readme] },
 ];
 

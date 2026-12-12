@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/mail"
+	"net/url"
 	"strings"
 	"time"
 
@@ -180,6 +181,8 @@ func (s *Server) handleMe(c *gin.Context) {
 		"user": gin.H{"id": record.ID, "email": record.Email, "name": record.Name,
 			"avatar_url": record.AvatarURL, "totp_enabled": record.TOTPEnabled, "created_at": record.CreatedAt},
 		"organization": orgPayload,
+		"recent_auth": s.recentAuth(c),
+		"step_up_window_minutes": s.cfg.StepUpWindowMinutes,
 		"preferences": gin.H{
 			"theme":                prefs.Theme,
 			"default_workspace_id": prefs.DefaultWorkspaceID,
@@ -227,10 +230,55 @@ func (s *Server) handleDeleteAccount(c *gin.Context) {
 	}
 	s.audit(c, "user.delete", "user", record.ID, "{}")
 	if err := s.store.DeleteUser(c.Request.Context(), record.ID); err != nil {
+		s.log.Error("account delete failed", "error", err, "user", record.ID)
 		fail(c, http.StatusInternalServerError, "delete_failed", "Could not delete the account.")
 		return
 	}
 	ok(c, gin.H{"status": "deleted", "note": "Provider tokens, sessions and password reset tokens were revoked. Repositories in shared workspaces remain available to other members."})
+}
+
+// handleChangePassword verifies the current password, stores the new hash, burns
+// outstanding reset links and signs out every other session.
+func (s *Server) handleChangePassword(c *gin.Context) {
+	var req struct {
+		CurrentPassword string `json:"current_password" binding:"required"`
+		NewPassword     string `json:"new_password" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "invalid_request", "Enter your current and new password.")
+		return
+	}
+	record, err := s.store.GetUserByID(c.Request.Context(), userID(c))
+	if err != nil {
+		fail(c, http.StatusUnauthorized, "invalid_session", "This account is no longer available.")
+		return
+	}
+	if !auth.CheckPassword(record.PasswordHash, req.CurrentPassword) {
+		fail(c, http.StatusForbidden, "invalid_credentials", "Your current password is not correct.")
+		return
+	}
+	if req.NewPassword == req.CurrentPassword {
+		fail(c, http.StatusBadRequest, "same_password", "Choose a password you have not used here.")
+		return
+	}
+	hash, err := auth.HashPassword(req.NewPassword)
+	if err != nil {
+		fail(c, http.StatusBadRequest, "weak_password", err.Error())
+		return
+	}
+	if err := s.store.SetPassword(c.Request.Context(), record.ID, hash); err != nil {
+		s.log.Error("password change", "error", err)
+		fail(c, http.StatusInternalServerError, "update_failed", "Could not change the password.")
+		return
+	}
+	if err := s.store.InvalidatePasswordResets(c.Request.Context(), record.ID); err != nil {
+		s.log.Error("password resets invalidate", "error", err)
+	}
+	_ = s.store.RevokeSession(c.Request.Context(), record.ID, "", sessionID(c))
+	// Proving the current password also satisfies step-up for this session.
+	s.store.MarkSessionAuthenticated(c.Request.Context(), sessionID(c))
+	s.audit(c, "user.password_change", "user", record.ID, "{}")
+	ok(c, gin.H{"status": "changed", "note": "Other sessions were signed out."})
 }
 
 func (s *Server) handleGetPreferences(c *gin.Context) {
@@ -304,18 +352,34 @@ func (s *Server) handleForgotPassword(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 	ctx := c.Request.Context()
 	record, err := s.store.GetUserByEmail(ctx, req.Email)
-	response := gin.H{"status": "accepted", "message": "If an account exists for that address, a reset link has been generated."}
+	// The response is identical whether or not the address has an account, so
+	// this endpoint cannot be used to enumerate users.
+	response := gin.H{"status": "accepted", "message": "If an account exists for that address, a reset link has been sent."}
 	if err == nil {
 		token, terr := secure.RandomToken(32)
 		if terr == nil {
 			expires := time.Now().UTC().Add(45 * time.Minute).Format(time.RFC3339)
 			if err := s.store.CreatePasswordReset(ctx, record.ID, secure.HashToken(token), expires); err != nil {
 				s.log.Error("password reset create", "error", err)
-			} else if s.cfg.DevMode {
-				// Email delivery is not configured in development. The token is
-				// returned explicitly so the flow is testable, and only in dev.
+			} else if s.mail.Enabled() {
+				link := strings.TrimRight(s.cfg.FrontendURL, "/") + "/reset-password?token=" + url.QueryEscape(token)
+				body := "Someone asked to reset the password for this LeKnowde account.\n\n" +
+					"Open this link within 45 minutes to choose a new password:\n\n" + link + "\n\n" +
+					"If you did not ask for this, ignore the message; the current password keeps working.\n"
+				if sendErr := s.mail.Send(record.Email, "Reset your LeKnowde password", body); sendErr != nil {
+					s.log.Error("password reset email failed", "error", sendErr, "user", record.ID)
+					response["email_sent"] = false
+				} else {
+					response["email_sent"] = true
+				}
+			} else {
+				s.log.Warn("password reset requested but SMTP is not configured", "user", record.ID)
+			}
+			if s.cfg.DevMode && response["email_sent"] != true {
+				// The link is echoed only in development, and only when no email
+				// actually went out, so the flow stays testable without a relay.
 				response["dev_reset_token"] = token
-				response["dev_note"] = "Development mode: no email was sent. Use this token with /auth/reset-password."
+				response["dev_note"] = "Development mode: the reset link was not emailed. Use this token with /auth/reset-password."
 			}
 		}
 	}

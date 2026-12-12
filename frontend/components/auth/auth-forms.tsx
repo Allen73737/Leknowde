@@ -296,7 +296,7 @@ export function ForgotForm() {
       }
       setMessage(
         payload.message ??
-          "If an account exists for that address, a reset link has been generated.",
+          "If an account exists for that address, a reset link has been sent.",
       );
       if (payload.dev_reset_token) setDevToken(payload.dev_reset_token);
     } catch {
@@ -312,7 +312,7 @@ export function ForgotForm() {
       {message ? <InlineNotice tone="success">{message}</InlineNotice> : null}
       {devToken ? (
         <InlineNotice tone="warning" title="Development mode">
-          Email delivery is not configured, so the API returned a reset token directly. It is shown only in
+          The reset link was not delivered by email, so the API returned a reset token directly. It is shown only in
           development. Continue to{" "}
           <Link href={`/reset-password?token=${encodeURIComponent(devToken)}`} className="underline">
             reset your password

@@ -27,6 +27,7 @@ import { KeyboardLayer } from "@/components/app/keyboard-layer";
 import { UserMenu } from "@/components/app/user-menu";
 import { RouteProgress } from "@/components/motion/route-progress";
 import { ConfirmProvider } from "@/components/ui/confirm";
+import { StepUpProvider } from "@/components/ui/step-up";
 import { ToastProvider } from "@/components/ui/toast";
 import { accountNav, primaryNav } from "@/lib/nav";
 import { cn, initials, plural } from "@/lib/format";
@@ -558,6 +559,7 @@ export function AppShell({
   return (
     <ToastProvider>
     <ConfirmProvider>
+    <StepUpProvider>
     <div className="relative min-h-screen">
       <a
         href="#main"
@@ -720,6 +722,7 @@ export function AppShell({
         </main>
       </div>
     </div>
+    </StepUpProvider>
     </ConfirmProvider>
     </ToastProvider>
   );

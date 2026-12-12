@@ -17,8 +17,12 @@ exact shape of every response.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/health` | Database, AI service and LLM capability snapshot. |
+| GET | `/health` | Liveness plus a database and AI service snapshot. Always 200 while the process answers. |
+| GET | `/ready` | Readiness; 503 when the database cannot be pinged. |
+| GET | `/metrics` | Prometheus text: request counts, duration histogram and rate-limited count. Requires a bearer token when `METRICS_TOKEN` is set. |
 | GET | `/meta` | Product capabilities, integrations and parser status. |
+
+Every response carries `X-Request-ID`; JSON errors also include `request_id`.
 
 ## Authentication
 
@@ -27,6 +31,7 @@ exact shape of every response.
 | POST | `/auth/register` | Creates user + default workspace; returns token and organisation. |
 | POST | `/auth/login` | Returns JWT. |
 | POST | `/auth/logout` | Audit-only; JWTs are stateless. |
+| POST | `/auth/reauth` | Proves the password (and TOTP code) again and opens the per-session step-up window. Returns 403 `reauth_required` from guarded actions when it has expired. |
 | POST | `/auth/forgot-password` | In development, returns the reset token in the response. |
 | POST | `/auth/reset-password` | Consumes a single-use token. |
 | GET | `/auth/me` | User, organisation, preferences. |
@@ -43,6 +48,8 @@ the response says `totp_required` and no token is issued.
 | Method | Path | Notes |
 | --- | --- | --- |
 | PATCH | `/users/me` | Display name, avatar URL. |
+| POST | `/users/me/password` | `{current_password, new_password}`; signs out other sessions. |
+| GET | `/users/me/export` | Account JSON: profile, preferences, sessions, workspaces, repositories, saved searches, subscriptions, notifications (500) and organisation audit rows (2,000). Never credentials. |
 | DELETE | `/users/me` | Requires `{confirmation:"DELETE", password:"..."}`. |
 | GET/PUT | `/users/me/preferences` | Theme, workspace, notification kinds. |
 | GET | `/users/me/sessions` | Active sessions with creation and last-seen time. |
@@ -56,7 +63,10 @@ the response says `totp_required` and no token is issued.
 `GET /workspaces/:id/repositories`.
 
 Roles: `owner`, `admin`, `member`, `viewer`. Repository routes check
-workspace membership on every call.
+workspace membership on every call. Deleting a workspace or repository requires
+a password confirmation inside `STEP_UP_WINDOW_MINUTES`; otherwise the API
+answers 403 `reauth_required` and `POST /auth/reauth` opens the window for that
+session.
 
 ## Integrations
 
@@ -78,7 +88,9 @@ workspace membership on every call.
 | POST | `/repositories` | `{workspace_id, provider, full_name}`; queues indexing. |
 | POST | `/repositories/demo` | `{workspace_id}`; bundles `leknowde/mineral-notes`. |
 | GET | `/repositories/:id` | Repository record. |
-| DELETE | `/repositories/:id` | Cascades files, symbols, graph, documents. |
+| DELETE | `/repositories/:id` | Cascades files, symbols, graph, documents. Requires a recent password confirmation. |
+| GET/PUT/DELETE | `/repositories/:id/subscription` | Per-person email preference: immediate, digest, kinds. |
+| GET/PUT/DELETE | `/repositories/:id/webhook` | Signing configuration for push-to-reindex. The secret is returned only when it is created or rotated. |
 | GET | `/repositories/:id/branches` | Provider branches. |
 | POST | `/repositories/:id/index` | Queue a re-index; returns the job. |
 | GET | `/repositories/:id/jobs` | Recent jobs for the repository. |
@@ -132,6 +144,9 @@ Standalone resources: `GET/PATCH/DELETE /documents/:id`,
 | GET | `/audit-logs/export` | CSV for the same filters; bounded at 5,000 rows. |
 | GET | `/audit-logs/verify` | Recomputes the SHA-256 chain and returns `{chain}`. |
 | GET | `/search/symbols?q=` | Organisation-wide symbol search across accessible repositories. |
+| GET/POST | `/search/saved` | List or create a saved search; `repository_id` implies its workspace. |
+| DELETE | `/search/saved/:id` | Remove one saved search. |
+| POST | `/webhooks/:provider/:repoID` | Unauthenticated push endpoint. Verified by `X-Hub-Signature-256` (GitHub, generic) or `X-Gitlab-Token`; a valid branch push queues one index job. |
 | GET | `/dashboard` | Cross-workspace totals and recent repositories. |
 
 `POST /repositories/:id/check` returns a bare `CheckResult` and answers **422**

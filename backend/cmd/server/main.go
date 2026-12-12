@@ -15,6 +15,7 @@ import (
 	"github.com/leknowde/platform/backend/internal/config"
 	"github.com/leknowde/platform/backend/internal/httpapi"
 	"github.com/leknowde/platform/backend/internal/index"
+	"github.com/leknowde/platform/backend/internal/mailer"
 	"github.com/leknowde/platform/backend/internal/platform"
 	"github.com/leknowde/platform/backend/internal/secure"
 	"github.com/leknowde/platform/backend/internal/store"
@@ -50,9 +51,29 @@ func main() {
 	mgr := auth.NewManager(cfg.JWTSecret)
 	ai := aiclient.New(cfg.AIServiceURL, cfg.AIInternalToken, time.Duration(cfg.AITimeoutSec)*time.Second)
 	pipeline := index.NewPipeline(st, ai, cfg, logger)
+
+	mail, err := mailer.New(mailer.Config{
+		Addr:     cfg.SMTPAddr,
+		From:     cfg.SMTPFrom,
+		Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword,
+		TLS:      cfg.SMTPTLS,
+	})
+	if err != nil {
+		logger.Error("outbound email configuration is invalid", "error", err)
+		os.Exit(1)
+	}
+	if mail.Enabled() {
+		logger.Info("outbound email enabled", "addr", cfg.SMTPAddr, "from", cfg.SMTPFrom)
+	} else {
+		logger.Info("outbound email disabled; password reset links are not delivered")
+	}
+	// A finished index emails the people who asked for immediate delivery.
+	pipeline.SetMailer(mail)
 	pipeline.StartWorkers(ctx)
 
-	server := httpapi.NewServer(cfg, st, mgr, ai, pipeline, logger)
+	server := httpapi.NewServer(cfg, st, mgr, ai, pipeline, mail, logger)
+	go server.StartMaintenance(ctx)
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           server.Router(),

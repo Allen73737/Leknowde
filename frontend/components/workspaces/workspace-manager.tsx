@@ -23,8 +23,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
 import { useConfirm } from "@/components/ui/confirm";
+import { useStepUp } from "@/components/ui/step-up";
 import { useToast } from "@/components/ui/toast";
 import { apiDelete, apiPatch, apiPost } from "@/lib/client-api";
+import { isApiError } from "@/lib/api-error";
 import { formatDate, plural } from "@/lib/format";
 import type { Member, Repository, Workspace } from "@/lib/types";
 
@@ -154,6 +156,7 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
+  const stepUp = useStepUp();
   const { workspace, repositories, members } = bundle;
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -233,7 +236,21 @@ function WorkspaceCard({ bundle }: { bundle: WorkspaceBundle }) {
     setBusy("delete");
     setError("");
     try {
-      await apiDelete(`/workspaces/${workspace.id}`);
+      try {
+        await apiDelete(`/workspaces/${workspace.id}`);
+      } catch (cause) {
+        /* A session older than the step-up window must prove the password
+           before the workspace can be deleted. Confirm once, then retry. */
+        if (!isApiError(cause) || cause.code !== "reauth_required") throw cause;
+        const confirmed = await stepUp({
+          reason: `Deleting “${workspace.name}” is permanent. Confirm your password to continue.`,
+        });
+        if (!confirmed) {
+          setBusy("");
+          return;
+        }
+        await apiDelete(`/workspaces/${workspace.id}`);
+      }
       toast.push({ tone: "neutral", title: "Workspace deleted", description: workspace.name });
       router.refresh();
     } catch (cause) {

@@ -14,6 +14,7 @@ import (
 	"github.com/leknowde/platform/backend/internal/analysis"
 	"github.com/leknowde/platform/backend/internal/config"
 	"github.com/leknowde/platform/backend/internal/gitprov"
+	"github.com/leknowde/platform/backend/internal/mailer"
 	"github.com/leknowde/platform/backend/internal/models"
 	"github.com/leknowde/platform/backend/internal/platform"
 	"github.com/leknowde/platform/backend/internal/retrieval"
@@ -27,11 +28,17 @@ type Pipeline struct {
 	ai    *aiclient.Client
 	cfg   config.Config
 	log   *slog.Logger
+	mail  *mailer.Mailer
 }
 
 func NewPipeline(st *store.Store, ai *aiclient.Client, cfg config.Config, log *slog.Logger) *Pipeline {
 	return &Pipeline{store: st, ai: ai, cfg: cfg, log: log}
 }
+
+// SetMailer attaches the outbound email sender so a finished run can email the
+// people who asked for immediate delivery. Call it once, after the mailer is
+// built and before workers start; a nil mailer leaves immediate email off.
+func (p *Pipeline) SetMailer(mail *mailer.Mailer) { p.mail = mail }
 
 // StartWorkers launches the background job consumers.
 func (p *Pipeline) StartWorkers(ctx context.Context) {
@@ -63,6 +70,7 @@ func (p *Pipeline) workerLoop(ctx context.Context, workerID string) {
 						p.log.Error("job panic", "job", job.ID, "panic", r)
 						p.store.FinishJob(context.Background(), job.ID, "failed", fmt.Sprintf("internal error: %v", r))
 						p.store.SetRepositoryStatus(context.Background(), job.RepositoryID, "failed", "")
+						p.reportFailure(context.Background(), *job, fmt.Errorf("internal error: %v", r))
 					}
 				}()
 				if err := p.Run(ctx, *job); err != nil {
@@ -70,6 +78,7 @@ func (p *Pipeline) workerLoop(ctx context.Context, workerID string) {
 					p.store.FinishJob(ctx, job.ID, "failed", err.Error())
 					p.store.SetRepositoryStatus(ctx, job.RepositoryID, "failed", "")
 					p.store.AppendJobLog(ctx, job.ID, "FAILED: "+err.Error())
+					p.reportFailure(ctx, *job, err)
 				} else {
 					p.store.FinishJob(ctx, job.ID, "completed", "")
 				}
@@ -352,7 +361,61 @@ func (p *Pipeline) Run(ctx context.Context, job models.Job) error {
 			fmt.Sprintf("%s is ready: %d files, %d symbols.", repo.FullName, len(fetched), symbolCount),
 			"/app/repositories/"+repo.ID)
 	}
+	p.emailSubscribers(ctx, repo, "success", repo.FullName+" finished indexing",
+		fmt.Sprintf("%d files and %d symbols are ready to read.", len(fetched), symbolCount))
 	return nil
+}
+
+// reportFailure tells the owner and the people subscribed to failures that a
+// run failed. It is best-effort: notification and mail errors never change the
+// job outcome.
+func (p *Pipeline) reportFailure(ctx context.Context, job models.Job, cause error) {
+	repo, err := p.store.GetRepository(ctx, job.RepositoryID)
+	if err != nil {
+		return
+	}
+	reason := strings.TrimSpace(cause.Error())
+	if reason == "" {
+		reason = "an internal error"
+	}
+	if len(reason) > 300 {
+		reason = reason[:300]
+	}
+	if owner, err := p.store.WorkspaceOwner(ctx, repo.WorkspaceID); err == nil {
+		p.store.Notify(ctx, owner, repo.WorkspaceID, "error", "Indexing failed",
+			repo.FullName+": "+reason, "/app/repositories/"+repo.ID)
+	}
+	p.emailSubscribers(ctx, repo, "error", repo.FullName+" failed to index",
+		"The last indexing run failed: "+reason+"\n\nOpen the repository to retry.")
+}
+
+// emailSubscribers mails the people who asked for immediate notification of
+// this kind on this repository. It runs detached from the worker so a slow
+// relay cannot hold the index queue; a failure is logged, never fatal.
+func (p *Pipeline) emailSubscribers(ctx context.Context, repo models.Repository, kind, subject, detail string) {
+	if p.mail == nil {
+		return
+	}
+	subscribers, err := p.store.RepositoryEmailSubscribers(ctx, repo.ID, kind)
+	if err != nil || len(subscribers) == 0 {
+		return
+	}
+	mail, log := p.mail, p.log
+	link := strings.TrimRight(p.cfg.FrontendURL, "/") + "/app/repositories/" + repo.ID
+	go func() {
+		for _, subscriber := range subscribers {
+			greeting := strings.TrimSpace(subscriber.Name)
+			if greeting == "" {
+				greeting = "there"
+			}
+			text := fmt.Sprintf(
+				"Hello %s,\n\n%s\n\n%s\n\nOpen it: %s\n\nYou receive this because you asked for immediate email for this repository. You can change that on the repository's Automation page.\n",
+				greeting, repo.FullName, detail, link)
+			if err := mail.Send(subscriber.Email, subject, text); err != nil {
+				log.Warn("immediate email failed", "error", err, "user", subscriber.UserID)
+			}
+		}
+	}()
 }
 
 func (p *Pipeline) buildGraph(ctx context.Context, repo models.Repository, branch string, parsed []analysis.ParsedFile, fileIDByPath map[string]string) error {

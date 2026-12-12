@@ -39,6 +39,40 @@ inside containers without volumes.
 | `POSTGRES_PASSWORD` | Optional locally; set it in any shared environment. |
 | `AI_INTERNAL_TOKEN` | Shared secret between API and intelligence service. |
 
+## Outbound email
+
+`SMTP_ADDR` and `SMTP_FROM` enable password-reset email; without them reset
+links are not delivered and the API logs a warning. `SMTP_TLS` defaults to
+`auto` (implicit TLS on port 465, STARTTLS otherwise); `none` exists only for a
+trusted local relay, and credentials are refused over an unencrypted link.
+`auto` and `starttls` refuse to send when the relay does not offer STARTTLS —
+there is no silent cleartext fallback.
+Set `FRONTEND_URL` to the public origin so reset links point at the right host.
+
+With SMTP configured, the same relay also delivers the optional per-account
+digest (`DIGEST_INTERVAL_HOURS`, default 6) and immediate per-repository mail.
+Push webhooks are inbound only; nothing is posted back to a Git host. The
+payload URL shown in the interface is built from `PUBLIC_API_URL`, so set it to
+the address your Git host can actually reach.
+
+## Operational endpoints
+
+- `GET /health` — liveness: the process answers. It also reports the AI service
+  status, but never fails on it.
+- `GET /ready` — readiness: pings the database and returns 503 when it cannot.
+  Point load balancers here.
+- `GET /metrics` — Prometheus text exposition (counters, duration histogram,
+  rate-limited count). Unauthenticated by default; set `METRICS_TOKEN` to require
+  `Authorization: Bearer <token>`.
+- Every response carries `X-Request-ID` (the client may supply one); the same id
+  is in the log line and in any JSON error body as `request_id`.
+
+## Step-up re-authentication
+
+`STEP_UP_WINDOW_MINUTES` (default 30) controls how long a password confirmation
+unlocks destructive actions. Sessions issued before migration `0008` have no
+recorded confirmation and are asked once.
+
 ## PostgreSQL notes
 
 - The schema is identical for SQLite and PostgreSQL. Statements are written with
@@ -75,9 +109,9 @@ Terminate TLS at your proxy and forward:
 - Set `NEXT_PUBLIC_SITE_URL` to the public origin at build time (it feeds
   metadata) and `FRONTEND_URL`/`ALLOWED_ORIGINS` for the API.
 
-The session cookie is `httpOnly` with `sameSite=lax`; it is not marked `secure`
-in development. If you serve over HTTPS, set the `secure` flag in
-`frontend/lib/config.ts` or in the cookie helper before going live.
+The session cookie is `httpOnly` with `sameSite=lax`. Production builds (where
+`NODE_ENV=production`, including `next start`) also mark it `secure`, so serve
+production over HTTPS; `next dev` omits the flag so plain-HTTP localhost works.
 
 ## Scaling
 
@@ -94,6 +128,8 @@ stored in the database); generated documents and audit rows are inside it.
 
 ## Health checks
 
-- API: `GET /health` returns 200 when the database is reachable.
+- API liveness: `GET /health` returns 200 while the process answers; it does not
+  depend on the database. Readiness is `GET /ready`, which pings the database and
+  returns 503 when it cannot. Point load balancers at `/ready`.
 - Intelligence: `GET /health`.
 - Web: `GET /` returns 200.

@@ -46,7 +46,7 @@ additive and labelled with provider, model and uncertainty.
 | --- | --- |
 | API build | `go build ./...` → pass |
 | API static analysis | `go vet ./...` → pass |
-| API end-to-end | `SMOKE_OK checks=57`, including impact-narrative payload acceptance |
+| API end-to-end | `SMOKE_OK checks=62`, including impact-narrative payload acceptance |
 | Intelligence tests | 11 pytest tests pass |
 | Frontend types | `npm run typecheck` → pass |
 | Frontend production build | `npm run build` → pass, 42 route files (webpack); `next build --turbopack` also pass |
@@ -208,9 +208,81 @@ per signed-in session. A CI workflow (`.github/workflows/ci.yml`) runs Go
 build/vet/test, pytest, typecheck and the production build, but it has not yet
 run on GitHub, so no green CI run is claimed.
 
+### 2.4 Operations increment (2026-12-10, verified 2026-12-13)
+
+Verified on 2026-12-13 after shell access returned: `gofmt` clean on the new
+files, `go build ./...`, `go vet ./...` and `go test ./...` (all packages) pass;
+`tsc --noEmit` and `next build --turbopack` pass, including the new
+`/app/repositories/[id]/automation` route.
+
+End-to-end evidence, all against locally started services:
+
+- Migration `0008_workflow_operations.sql` applied to a fresh SQLite database
+  (all eight migrations recorded, four new tables plus `last_auth_at` and
+  `last_digest_at` present).
+- 27-check operations suite on a fresh instance: step-up window reported as 30
+  minutes, `POST /auth/reauth` accepts the password and rejects a wrong one
+  (403 `invalid_credentials`), saved-search create/list/delete with
+  repository→workspace inference and 404 on a second delete, subscription
+  create/read/delete with invalid kinds filtered out, webhook state read, demo
+  repository webhook refused, unknown repository webhook returns 401, account
+  export omits `password_hash`/`totp_secret`/`recovery_codes`, `/ready` pings the
+  database, `/health` stays live with the AI service down, `/metrics` serves
+  `leknowde_*` series.
+- Full smoke suite: `SMOKE_OK checks=62` with the AI service running.
+- SMTP against a local sink with `SMTP_TLS=none`: password reset delivered with a
+  working link and no `dev_reset_token` in the response; re-indexing delivered
+  the immediate repository email.
+- Digest query path (store functions the sweep calls, against a live database):
+  one candidate found, two unread items collected, `MarkDigestSent` removed the
+  account from the next candidate set. The hourly timer itself was not waited
+  out.
+- Audit retention: pruning with a cutoff ahead of every row removed 4 entries,
+  kept the oldest as the anchor, and `VerifyAuditChain` reported valid before
+  and after with the anchor id reported.
+- Webhook signatures: a GitHub-style HMAC push returned 202 `queued`, a replay
+  returned `already_queued` with the same job id, wrong/missing signatures and a
+  provider mismatch returned 401, a tag push was `ignored`, a GitLab token push
+  was accepted and a wrong token rejected, the delivery result was written to the
+  webhook row, and deleting the webhook made further pushes 401.
+
+Not verified: PostgreSQL/Neo4j/Redis paths, a real Git host delivering a payload,
+the digest timer firing on schedule, GitHub OAuth and GitLab PAT against live
+services, generated narratives (no provider key), CI on GitHub, and the
+Playwright suite in this session.
+
+- Step-up re-authentication: wall-clock window (`STEP_UP_WINDOW_MINUTES`,
+  default 30) recorded per session at login and refreshed by
+  `POST /api/v1/auth/reauth`. Workspace deletion answers `reauth_required` when
+  the window has expired; the interface asks for the password (and TOTP code
+  when enabled) once, then retries.
+- Saved searches: stored per person and workspace, inheriting the workspace when
+  created from inside a repository. The command palette lists them and can save
+  the current term; opening one refills the palette query.
+- Per-repository email subscriptions: immediate and/or digest, filtered by
+  notification kind. Immediate mail is sent by the indexing worker when a run
+  completes or fails; the digest sweep runs every `DIGEST_INTERVAL_HOURS` and
+  never mails the same account twice inside 20 hours. Both honour the
+  account-level mute list. Delivery needs SMTP; the interface says so when the
+  server reports no relay.
+- Signed push webhooks: per-repository secret shown once, AES-GCM at rest,
+  GitHub-style HMAC or GitLab token header. A verified branch push queues one
+  indexing job per branch; the last delivery result is shown in the console.
+- `GET /metrics` (Prometheus text, method/status labels only), `X-Request-ID` on
+  every response and log line, `request_id` in every JSON error body, and a
+  `/ready` probe that pings the database while `/health` stays a liveness check.
+- Account export (`GET /api/v1/users/me/export`) and a settings download button.
+  It excludes credentials and states the row caps it applies.
+- Read-notification retention (`NOTIFICATION_RETENTION_DAYS`, default 30); unread
+  rows are never pruned. Audit retention is opt-in (`AUDIT_RETENTION_DAYS`,
+  default 0 = keep forever): pruning deletes entries older than the cutoff and
+  records the oldest retained row as an anchor, so `audit-logs/verify` treats
+  that one link as an anchor instead of a break.
+- Migration `0008_workflow_operations.sql` adds four tables and two columns.
+
 ## 3. Database schema
 
-34 tables, one schema for SQLite and PostgreSQL (UUID ids as `TEXT`,
+38 tables, one schema for SQLite and PostgreSQL (UUID ids as `TEXT`,
 timestamps as RFC3339 `TEXT`, booleans as `INTEGER`).
 
 | Group | Tables |
@@ -223,13 +295,16 @@ timestamps as RFC3339 `TEXT`, booleans as `INTEGER`).
 | Analysis | `analysis_findings`, `impact_reports`, `generated_documents`, `pinned_explanations` |
 | Contracts & snapshots | `api_contracts`, `architecture_snapshots`, `repository_about` |
 | Guardrails | `repository_policies`, `policy_runs` |
+| Automation & retention | `saved_searches`, `repository_subscriptions`, `repository_webhooks`, `audit_retention` |
 | Assistant | `conversations`, `messages` |
 | Operations | `indexing_jobs`, `notifications`, `audit_logs`, `schema_migrations` |
 
 Migrations are embedded in the Go binary (`backend/migrations/0001_core.sql`
-through `0007_guardrails.sql`) and applied idempotently on start. All seven were
-applied and exercised against SQLite; the PostgreSQL path shares the same schema
-but was not run here.
+through `0008_workflow_operations.sql`) and applied once each, tracked in
+`schema_migrations`. Migrations `0001`–`0007` were applied and exercised against
+SQLite; the PostgreSQL path shares the same schema but was not run here.
+`0008` adds `user_sessions.last_auth_at`, `user_preferences.last_digest_at` and
+the three automation tables, and has not been applied anywhere yet.
 
 ## 4. GitHub integration status
 
@@ -241,7 +316,7 @@ but was not run here.
 | GitHub OAuth authorize/callback | Implemented, unverified | Requires `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`. State is single-use, user/org bound, 10-minute expiry. Callback redirects to `/app/integrations`. |
 | GitLab PAT connect | Implemented, unverified | Same encryption path; no live token was available. Self-hosted GitLab not supported. |
 | Pull-request listing/analysis | Implemented | Demo repository returns labelled fixtures; live listing requires a connected provider. |
-| Webhooks / push-to-reindex | Not implemented | Re-index is manual or on connect. |
+| Webhooks / push-to-reindex | Implemented, verified locally | Per-repository secret (32 random bytes, AES-GCM at rest) signed as `X-Hub-Signature-256` (GitHub-style) or `X-Gitlab-Token` (GitLab). A verified branch push queues an indexing job; tags are ignored and an existing queued job for the branch is reused. Signature, replay, rejection, rotation and deletion paths were exercised with locally generated payloads; no live Git host has delivered a payload yet. |
 | GitHub sign-in (OAuth identity) | Not implemented | Only repository-access OAuth exists. |
 
 ## 5. Docker, setup and environment
@@ -273,10 +348,10 @@ OAuth state; per-credential and per-IP rate limiting; explicit CORS allowlist;
 audit logging of security-relevant actions; prompt-injection fencing of
 retrieved content; no repository code execution; honest no-provider behaviour.
 
-Known gaps: no 2FA; no JWT revocation list; rate limiter is per-process; cookie
-`secure` flag not set for production HTTPS; password reset token is returned in
-API responses in development because no email provider exists; audit log is not
-tamper-evident; legal pages are templates requiring review.
+Known gaps: notification email, push and webhooks are absent (SMTP delivers
+password resets only); the audit chain detects edits but is unkeyed, so an
+attacker with database write access could rebuild it; the rate limiter is
+per-process; legal pages are templates requiring review.
 
 ## 7. Credentials required for full function
 
@@ -286,6 +361,7 @@ tamper-evident; legal pages are templates requiring review.
 | `ENCRYPTION_KEY` | Real provider-token storage | Development key; tokens not safe for real use. |
 | `GROQ_API_KEY` or `GEMINI_API_KEY` or `LITELLM_*` | Generated answers, narratives, generated docs | Retrieval, evidence, deterministic analysis and fallback docs still work; chat states no provider configured. |
 | `GITHUB_CLIENT_ID` + `GITHUB_CLIENT_SECRET` | GitHub OAuth connect | PAT connect still works. |
+| `SMTP_ADDR` + `SMTP_FROM` | Password-reset email delivery | Reset links are logged but not sent; development echoes the token. |
 | GitHub/GitLab PAT | Live repository indexing | Demo repository still works. |
 | PostgreSQL server | PostgreSQL deployment | SQLite works. |
 
@@ -294,11 +370,18 @@ tamper-evident; legal pages are templates requiring review.
 - Neo4j graph adapter and Redis cache/queue. Compose services are scaffolded
   only; graph traversal and jobs run in SQL/Go today.
 - pgvector indexing (JSON vectors + in-Go cosine today).
-- Email/push/webhook notification delivery.
+- Email/push/webhook notification delivery. SMTP sends password-reset mail and,
+  when configured, the per-account activity digest; in-app notifications remain
+  the primary channel.
 - Billing and plan enforcement. No payment integration or pricing surface
   exists in this build.
 - Repository code execution or real test runs (deliberate).
-- Webhooks, scheduled re-indexing, PR comments/checks.
+- Scheduled re-indexing (time-based). Push webhooks queue a re-index; there is
+  no cron scheduler for repositories without a webhook.
+- PR comments/checks. Pull-request analysis exists but nothing is posted back to
+  the Git host.
+- GitLab OAuth connect (PAT connect works).
+- Uploading a local archive to index (provider or demo sources only).
 - OAuth sign-in with GitHub/GitLab.
 - Multi-tenant billing, SSO, SCIM.
 - Full observability wiring (OTel pipeline scaffolded; services emit no spans).
@@ -324,11 +407,11 @@ tamper-evident; legal pages are templates requiring review.
    and re-run the smoke script against it.
 2. Configure one LLM provider and verify generated chat, narratives and docs
    end-to-end; the payload contract is now smoke-tested.
-3. Add an email sender and stop returning reset tokens in development
-   responses; mark the cookie `secure` behind HTTPS.
-4. Add a JWT revocation list or short-lived tokens with refresh rotation if
-   session revocation is required.
-5. Move rate limiting to Redis before running more than one API replica.
+3. Move rate limiting to Redis before running more than one API replica.
+4. Configure SMTP against a real provider and confirm reset mail lands outside
+   your own network; then remove the development token echo entirely.
+5. Add a signing key (HMAC) to the audit chain if you need evidence that
+   survives an attacker with database write access.
 6. Implement the Neo4j adapter (or explicitly remove it from the roadmap) and a
    pgvector migration once vector volume justifies it.
 7. Add webhook-driven re-indexing and PR annotations.

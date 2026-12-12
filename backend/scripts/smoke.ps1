@@ -64,7 +64,7 @@ Expect ($profile.status -eq "updated") "profile update is accepted"
 Write-Host "4. workspaces"
 $wsList = Get-R "/workspaces" $token
 $ws = $wsList.workspaces | Select-Object -First 1
-if (-not $ws) { $ws = (Post "/workspaces" @{ name = "Smoke Workspace"; description = "temporary smoke test" } $token).workspace }
+if (-not $ws) { $ws = Post "/workspaces" @{ name = "Smoke Workspace"; description = "temporary smoke test" } $token }
 Expect ([bool]$ws.id) "workspace is available"
 Write-Host "   workspace=$($ws.id) $($ws.name)"
 

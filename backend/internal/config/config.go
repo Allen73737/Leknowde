@@ -19,13 +19,19 @@ type Config struct {
 	FrontendURL    string
 	PublicAPIURL   string
 
-	AIServiceURL   string
+	AIServiceURL    string
 	AIInternalToken string
-	AITimeoutSec   int
+	AITimeoutSec    int
 
 	GitHubClientID     string
 	GitHubClientSecret string
 	GitHubRedirectURL  string
+
+	SMTPAddr     string
+	SMTPFrom     string
+	SMTPUsername string
+	SMTPPassword string
+	SMTPTLS      string
 
 	DevMode         bool
 	MaxFilesPerRepo int
@@ -33,6 +39,23 @@ type Config struct {
 	WorkerCount     int
 	RateLimitPerMin int
 	LogLevel        string
+
+	// StepUpWindowMinutes is how long a password confirmation unlocks
+	// destructive actions on the same session.
+	StepUpWindowMinutes int
+	// DigestIntervalHours controls how often the digest sweep runs. It never
+	// mails the same account twice inside 20 hours.
+	DigestIntervalHours int
+	// NotificationRetentionDays is the age at which read notifications are
+	// deleted. Unread rows are kept so a digest cannot lose a message.
+	NotificationRetentionDays int
+	// MetricsToken, when set, requires Authorization: Bearer <token> on
+	// /metrics so the counters are not exposed by an open port.
+	MetricsToken string
+	// AuditRetentionDays prunes ledger entries older than this. Zero keeps the
+	// ledger forever, which is the safe default; pruning anchors the retained
+	// segment so verification still passes.
+	AuditRetentionDays int
 }
 
 func env(key, fallback string) string {
@@ -66,14 +89,14 @@ func envBool(key string, fallback bool) bool {
 func Load() Config {
 	envName := env("LEKNOWDE_ENV", "development")
 	cfg := Config{
-		Env:         envName,
-		Port:        env("PORT", "8080"),
-		DatabaseURL: env("DATABASE_URL", "file:./data/leknowde.db"),
-		JWTSecret:   env("JWT_SECRET", "dev-only-insecure-jwt-secret-change-me-please-32"),
-		EncryptionKey: env("ENCRYPTION_KEY", ""),
+		Env:            envName,
+		Port:           env("PORT", "8080"),
+		DatabaseURL:    env("DATABASE_URL", "file:./data/leknowde.db"),
+		JWTSecret:      env("JWT_SECRET", "dev-only-insecure-jwt-secret-change-me-please-32"),
+		EncryptionKey:  env("ENCRYPTION_KEY", ""),
 		AllowedOrigins: strings.Split(env("ALLOWED_ORIGINS", "http://localhost:3000"), ","),
-		FrontendURL:  env("FRONTEND_URL", "http://localhost:3000"),
-		PublicAPIURL: env("PUBLIC_API_URL", "http://localhost:8080"),
+		FrontendURL:    env("FRONTEND_URL", "http://localhost:3000"),
+		PublicAPIURL:   env("PUBLIC_API_URL", "http://localhost:8080"),
 
 		AIServiceURL:    env("AI_SERVICE_URL", "http://localhost:8000"),
 		AIInternalToken: env("AI_INTERNAL_TOKEN", "dev-internal-token"),
@@ -83,12 +106,24 @@ func Load() Config {
 		GitHubClientSecret: env("GITHUB_CLIENT_SECRET", ""),
 		GitHubRedirectURL:  env("GITHUB_REDIRECT_URL", "http://localhost:8080/api/v1/integrations/github/callback"),
 
+		SMTPAddr:     env("SMTP_ADDR", ""),
+		SMTPFrom:     env("SMTP_FROM", ""),
+		SMTPUsername: env("SMTP_USERNAME", ""),
+		SMTPPassword: env("SMTP_PASSWORD", ""),
+		SMTPTLS:      env("SMTP_TLS", "auto"),
+
 		DevMode:         envBool("LEKNOWDE_DEV_MODE", envName != "production"),
 		MaxFilesPerRepo: envInt("MAX_FILES_PER_REPO", 4000),
 		MaxFileBytes:    int64(envInt("MAX_FILE_BYTES", 512*1024)),
 		WorkerCount:     envInt("INDEX_WORKER_COUNT", 2),
 		RateLimitPerMin: envInt("RATE_LIMIT_PER_MINUTE", 240),
 		LogLevel:        env("LOG_LEVEL", "info"),
+
+		StepUpWindowMinutes:       envInt("STEP_UP_WINDOW_MINUTES", 30),
+		DigestIntervalHours:       envInt("DIGEST_INTERVAL_HOURS", 6),
+		NotificationRetentionDays: envInt("NOTIFICATION_RETENTION_DAYS", 30),
+		MetricsToken:              env("METRICS_TOKEN", ""),
+		AuditRetentionDays:        envInt("AUDIT_RETENTION_DAYS", 0),
 	}
 	if cfg.JWTSecret == "dev-only-insecure-jwt-secret-change-me-please-32" && cfg.Env == "production" {
 		panic("JWT_SECRET must be set in production")

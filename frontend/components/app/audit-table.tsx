@@ -617,6 +617,12 @@ export function AuditTable({
             {chain.legacy} legacy row{chain.legacy === 1 ? "" : "s"} predate hashing and were skipped
           </span>
           {chain.last_at ? <span className="text-faint">last entry {formatDateTime(chain.last_at)}</span> : null}
+          {chain.retention_anchor_at ? (
+            <span className="text-faint">
+              older entries were removed by retention; the retained chain starts at{" "}
+              {formatDateTime(chain.retention_anchor_at)}
+            </span>
+          ) : null}
         </div>
       ) : null}
 

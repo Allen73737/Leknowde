@@ -740,6 +740,9 @@ export interface AuditChainReport {
   broken_ids: string[];
   first_at: string;
   last_at: string;
+  /** Present when retention pruned older entries and the retained segment was anchored. */
+  retention_anchor_id?: string;
+  retention_anchor_at?: string;
 }
 
 export interface DashboardResponse {
@@ -849,6 +852,62 @@ export interface SessionInfo {
 export interface SessionsResponse {
   sessions: SessionInfo[];
   count: number;
+}
+
+/* Per-repository email preferences and push webhooks. */
+export interface RepositorySubscription {
+  repository_id: string;
+  email_immediate: boolean;
+  email_digest: boolean;
+  kinds: string[];
+}
+
+export interface SubscriptionResponse {
+  subscription: RepositorySubscription;
+  available_kinds: string[];
+  /** False when this instance has no SMTP relay, so nothing can be delivered. */
+  email_ready?: boolean;
+}
+
+export interface SubscriptionSaveResponse {
+  subscription: RepositorySubscription;
+  note: string;
+  email_ready: boolean;
+}
+
+export interface RepositoryWebhook {
+  repository_id: string;
+  provider: string;
+  created_at: string;
+  last_delivery_at: string;
+  last_delivery_status: string;
+  last_delivery_note: string;
+}
+
+export interface WebhookResponse {
+  webhook: RepositoryWebhook;
+  exists: boolean;
+  url: string;
+  note: string;
+}
+
+export interface WebhookCreateResponse {
+  secret: string;
+  url: string;
+  note: string;
+}
+
+export interface SavedSearch {
+  id: string;
+  workspace_id: string;
+  repository_id: string;
+  name: string;
+  query: string;
+  created_at: string;
+}
+
+export interface SavedSearchesResponse {
+  searches: SavedSearch[];
 }
 
 export interface TOTPStatusResponse {

@@ -6,6 +6,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useReducedMotionSafe } from "@/lib/use-reduced-motion";
 import {
   ArrowRight,
+  Bookmark,
+  BookmarkPlus,
   Braces,
   CheckCheck,
   Clock3,
@@ -22,13 +24,15 @@ import {
   Search,
   Settings2,
   Terminal,
+  Trash2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import { LogoLoader } from "@/components/brand/logo-loader";
 import { startRouteProgress } from "@/components/motion/route-progress";
 import { useToast } from "@/components/ui/toast";
-import { apiClient, apiPost } from "@/lib/client-api";
+import { useConfirm } from "@/components/ui/confirm";
+import { apiClient, apiDelete, apiPost } from "@/lib/client-api";
 import { cn } from "@/lib/format";
 import { currentTheme, toggleTheme } from "@/lib/theme";
 import { confirmPendingNavigation } from "@/lib/use-unsaved-guard";
@@ -36,6 +40,8 @@ import { accountNav, repoNav, workspaceNav } from "@/lib/nav";
 import type {
   DashboardResponse,
   Repository,
+  SavedSearch,
+  SavedSearchesResponse,
   SearchResponse,
   SymbolSearchResponse,
   Workspace,
@@ -46,6 +52,7 @@ type Group =
   | "Commands"
   | "Navigate"
   | "This repository"
+  | "Saved searches"
   | "Repositories"
   | "Files"
   | "Symbols"
@@ -59,6 +66,8 @@ type Item = {
   group: Group;
   href?: string;
   run?: () => void | Promise<void>;
+  /** Keep the palette open after the action, e.g. to fill the query. */
+  keepOpen?: boolean;
   shortcut?: string;
 };
 
@@ -160,6 +169,7 @@ export function CommandPalette({
   const pathname = usePathname();
   const reduce = useReducedMotionSafe();
   const toast = useToast();
+  const confirm = useConfirm();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -173,6 +183,7 @@ export function CommandPalette({
   const [remote, setRemote] = useState<Item[]>([]);
   const [active, setActive] = useState(0);
   const [running, setRunning] = useState(false);
+  const [saved, setSaved] = useState<SavedSearch[]>([]);
 
   const repoMatch = pathname.match(/^\/app\/repositories\/([^/]+)/);
   const repositoryID = repoMatch?.[1];
@@ -211,6 +222,21 @@ export function CommandPalette({
       cancelled = true;
     };
   }, [open, workspaces]);
+
+  /* Saved searches are per person. Reloaded on open so a save from another
+     tab shows up without a refresh. */
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    apiClient<SavedSearchesResponse>("/search/saved")
+      .then((response) => {
+        if (!cancelled) setSaved(response.searches ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   /* Focus the field, reset the query and read recents each time it opens. */
   useEffect(() => {
@@ -499,6 +525,90 @@ export function CommandPalette({
     [repositoryID],
   );
 
+  const savedQuery = query.trim();
+
+  /* Saved searches reuse the palette itself as the search surface: running one
+     fills the field with the stored term without closing the dialog. */
+  const savedItems = useMemo<Item[]>(
+    () =>
+      saved
+        .filter(
+          (entry) => !repositoryID || entry.repository_id === "" || entry.repository_id === repositoryID,
+        )
+        .map<Item>((entry) => ({
+          id: `saved-${entry.id}`,
+          label: entry.name,
+          hint: entry.query,
+          icon: Bookmark,
+          group: "Saved searches",
+          keepOpen: true,
+          run: () => {
+            setQuery(entry.query);
+            setActive(0);
+          },
+        })),
+    [repositoryID, saved],
+  );
+
+  /* Deleting a saved search is a palette command too, so the list does not grow
+     forever with no way to prune it. It is search-only to keep the empty state
+     quiet. */
+  const savedDeleteItems = useMemo<Item[]>(
+    () =>
+      saved
+        .filter(
+          (entry) => !repositoryID || entry.repository_id === "" || entry.repository_id === repositoryID,
+        )
+        .map<Item>((entry) => ({
+          id: `saved-delete-${entry.id}`,
+          label: `Delete saved search “${entry.name}”`,
+          hint: entry.query,
+          icon: Trash2,
+          group: "Saved searches",
+          run: async () => {
+            const approved = await confirm({
+              title: "Delete this saved search?",
+              description: `“${entry.name}” will be removed from your list. The repository itself is unchanged.`,
+              confirmLabel: "Delete",
+              tone: "danger",
+            });
+            if (!approved) return;
+            await apiDelete(`/search/saved/${entry.id}`);
+            setSaved((current) => current.filter((item) => item.id !== entry.id));
+            toast.push({ tone: "neutral", title: "Saved search deleted" });
+          },
+        })),
+    [confirm, repositoryID, saved, toast],
+  );
+
+  const saveSearch = useMemo<Item | null>(() => {
+    if (!repositoryID || commandMode || savedQuery.length < 2) return null;
+    const exists = saved.some(
+      (entry) =>
+        entry.repository_id === repositoryID &&
+        entry.query.toLowerCase() === savedQuery.toLowerCase(),
+    );
+    if (exists) return null;
+    return {
+      id: "save-search",
+      label: `Save “${savedQuery}”`,
+      hint: "keep this search for later",
+      icon: BookmarkPlus,
+      group: "Saved searches",
+      keepOpen: true,
+      run: async () => {
+        await apiPost("/search/saved", {
+          repository_id: repositoryID,
+          name: savedQuery.slice(0, 120),
+          query: savedQuery,
+        });
+        const response = await apiClient<SavedSearchesResponse>("/search/saved");
+        setSaved(response.searches ?? []);
+        toast.push({ tone: "success", title: "Search saved", description: savedQuery });
+      },
+    };
+  }, [commandMode, repositoryID, saved, savedQuery, toast]);
+
   const visible = useMemo<Item[]>(() => {
     if (commandMode) {
       return items.commands;
@@ -527,17 +637,27 @@ export function CommandPalette({
         ...recentItems,
         ...(shortcut ? [shortcut] : []),
         ...repoSurfaceItems,
+        ...savedItems,
         ...items.navigate,
         ...items.repositories,
       ];
     }
+    const matchingSaved = savedItems.filter(
+      (item) => fuzzy(item.label, term) !== null || fuzzy(item.hint ?? "", term) !== null,
+    );
+    const matchingSavedDeletes = savedDeleteItems.filter(
+      (item) => fuzzy(item.label, term) !== null || fuzzy(item.hint ?? "", term) !== null,
+    );
     return [
+      ...(saveSearch ? [saveSearch] : []),
+      ...matchingSaved,
+      ...matchingSavedDeletes,
       ...items.navigate,
       ...items.repositories,
       ...(repositoryID ? repoItems.filter((item) => fuzzy(item.label, term) !== null) : []),
       ...remote,
     ];
-  }, [commandMode, items, recent, remote, repoItems, repositoryID, term]);
+  }, [commandMode, items, recent, remote, repoItems, repositoryID, saveSearch, savedDeleteItems, savedItems, term]);
 
   useEffect(() => {
     setActive(0);
@@ -558,7 +678,7 @@ export function CommandPalette({
     setRunning(true);
     try {
       await item.run();
-      close();
+      if (!item.keepOpen) close();
     } catch (cause) {
       toast.push({
         tone: "danger",
@@ -615,6 +735,7 @@ export function CommandPalette({
     const order: Group[] = [
       "Recent",
       "This repository",
+      "Saved searches",
       "Navigate",
       "Commands",
       "Repositories",

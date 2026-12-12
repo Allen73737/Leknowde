@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/leknowde/platform/backend/internal/models"
+	"github.com/leknowde/platform/backend/internal/platform"
 )
 
 // Audit writes an append-only entry and links it to the previous entry for the
@@ -220,6 +221,89 @@ type AuditChainReport struct {
 	FirstAt    string   `json:"first_at"`
 	LastAt     string   `json:"last_at"`
 	UnhashedTo int      `json:"unhashed_to"`
+	// RetentionAnchorID names the oldest retained row when the organization has
+	// pruned older entries. That row's prev_hash points at a deleted row, so the
+	// link is anchored there rather than reported as broken.
+	RetentionAnchorID string `json:"retention_anchor_id,omitempty"`
+	RetentionAnchorAt string `json:"retention_anchor_at,omitempty"`
+}
+
+// AuditRetention records where a pruned ledger was anchored.
+type AuditRetention struct {
+	OrganizationID string
+	AnchorID       string
+	AnchorAt       string
+	Pruned         int64
+	UpdatedAt      string
+}
+
+func (s *Store) auditRetention(ctx context.Context, orgID string) (AuditRetention, bool, error) {
+	var record AuditRetention
+	err := s.DB.QueryRowContext(ctx, `SELECT organization_id, anchor_id, anchor_at, pruned, updated_at
+		FROM audit_retention WHERE organization_id = ?`, orgID).
+		Scan(&record.OrganizationID, &record.AnchorID, &record.AnchorAt, &record.Pruned, &record.UpdatedAt)
+	if platform.IsNoRows(err) {
+		return record, false, nil
+	}
+	return record, err == nil, err
+}
+
+// PruneAuditLogs deletes entries older than the cutoff but keeps the oldest
+// remaining row as an anchor, so the retained segment still verifies. Returns
+// the number of rows removed and the anchor id.
+func (s *Store) PruneAuditLogs(ctx context.Context, orgID, before string) (int64, string, error) {
+	var anchorID, anchorAt string
+	err := s.DB.QueryRowContext(ctx, `SELECT id, created_at FROM audit_logs
+		WHERE organization_id = ? AND created_at >= ? ORDER BY created_at ASC, id ASC LIMIT 1`,
+		orgID, before).Scan(&anchorID, &anchorAt)
+	if platform.IsNoRows(err) {
+		// Nothing is recent enough to keep. Fall back to the newest row so the
+		// ledger is never emptied and the anchor always exists.
+		err = s.DB.QueryRowContext(ctx, `SELECT id, created_at FROM audit_logs
+			WHERE organization_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`, orgID).
+			Scan(&anchorID, &anchorAt)
+	}
+	if platform.IsNoRows(err) {
+		return 0, "", nil
+	}
+	if err != nil {
+		return 0, "", err
+	}
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM audit_logs WHERE organization_id = ? AND created_at < ?`, orgID, anchorAt)
+	if err != nil {
+		return 0, "", err
+	}
+	removed, _ := res.RowsAffected()
+	if removed == 0 {
+		return 0, anchorID, nil
+	}
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO audit_retention (organization_id, anchor_id, anchor_at, pruned, updated_at)
+		VALUES (?,?,?,?,?)
+		ON CONFLICT (organization_id) DO UPDATE SET anchor_id = excluded.anchor_id,
+			anchor_at = excluded.anchor_at, pruned = excluded.pruned, updated_at = excluded.updated_at`,
+		orgID, anchorID, anchorAt, removed, platform.Now())
+	if err != nil {
+		return removed, anchorID, err
+	}
+	return removed, anchorID, nil
+}
+
+// AuditOrganizationIDs lists organizations that still have a ledger to prune.
+func (s *Store) AuditOrganizationIDs(ctx context.Context, before string) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT organization_id FROM audit_logs WHERE created_at < ?`, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // VerifyAuditChain recomputes every digest in order. Rows written before the
@@ -227,6 +311,12 @@ type AuditChainReport struct {
 // than reported as tampered.
 func (s *Store) VerifyAuditChain(ctx context.Context, orgID string) (AuditChainReport, error) {
 	report := AuditChainReport{BrokenIDs: []string{}}
+	// A pruned ledger has to be anchored at its oldest retained row; that row's
+	// prev_hash refers to a row the retention policy deliberately deleted.
+	retention, hasRetention, _ := s.auditRetention(ctx, orgID)
+	if orgID == "" {
+		hasRetention = false
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, COALESCE(actor_user_id,''), organization_id, action,
 		COALESCE(target_type,''), COALESCE(target_id,''), COALESCE(metadata,''), COALESCE(ip,''),
 		COALESCE(user_agent,''), COALESCE(prev_hash,''), COALESCE(entry_hash,''), created_at
@@ -256,7 +346,12 @@ func (s *Store) VerifyAuditChain(ctx context.Context, orgID string) (AuditChainR
 		}
 		report.LastAt = createdAt
 		report.Checked++
-		if prev != expectedPrev {
+		anchored := hasRetention && id == retention.AnchorID
+		if anchored {
+			report.RetentionAnchorID = id
+			report.RetentionAnchorAt = createdAt
+		}
+		if prev != expectedPrev && !anchored {
 			report.BrokenIDs = append(report.BrokenIDs, id)
 		}
 		if auditDigest(prev, id, actor, org, action, targetType, targetID, metadata, ip, ua, createdAt) != entry {

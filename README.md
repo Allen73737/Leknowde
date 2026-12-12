@@ -210,7 +210,7 @@ samples/                 sample requests/payloads
 # API end-to-end (starts its own account, indexes the demo, removes it after)
 cd backend
 powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1
-# => SMOKE_OK checks=57
+# => SMOKE_OK checks=62
 
 # Intelligence service
 cd ai-services
@@ -261,6 +261,16 @@ exists at `.github/workflows/ci.yml` (Go build/vet/test, pytest, typecheck,
 production build) but it has not executed on GitHub from this environment, so
 this report does not claim a green CI run.
 
+The operations increment (step-up re-authentication, saved searches,
+per-repository email, signed push webhooks, `/metrics` and `/ready`, account
+export, notification and audit retention, migration `0008`) was built, vetted,
+tested and exercised end to end on 2026-12-13: `go build ./...`, `go vet ./...`,
+`go test ./...`, `tsc --noEmit` and `next build` pass, the smoke suite reports
+`SMOKE_OK checks=62`, and the new endpoints, both email types, webhook
+signatures and audit-chain retention were checked against locally started
+services. Details and the remaining gaps are in
+`documentation/delivery-report.md` §2.4.
+
 Not implemented in this build:
 
 - Neo4j and Redis adapters. The graph lives in SQL tables with recursive Go
@@ -269,7 +279,9 @@ Not implemented in this build:
 - pgvector indexing. Vectors are stored as JSON and compared with in-Go cosine
   similarity; `pgvector` is available in the database image for a future
   migration.
-- Outbound email/push/webhook delivery. Notifications are database rows.
+- Outbound push notifications to a phone or chat app. Notifications are database
+  rows; email (password reset, indexing results, digests) requires SMTP, and push
+  webhooks only trigger re-indexing rather than sending messages out.
 - Repository code execution. LeKnowde never runs fetched code; tests are listed
   from static detection only.
 - Billing. No payment integration exists, and this build has no pricing or
