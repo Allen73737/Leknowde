@@ -231,6 +231,18 @@ export interface RepositoryResponse {
   jobs: Job[];
   commits: Commit[];
   branch: string;
+  archive?: RepositoryArchive;
+}
+
+/** A local source snapshot stored in this instance, not a Git checkout. */
+export interface RepositoryArchive {
+  id: string;
+  repository_id: string;
+  filename: string;
+  file_count: number;
+  total_bytes: number;
+  skipped: number;
+  created_at: string;
 }
 
 export interface OverviewResponse {

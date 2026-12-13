@@ -107,6 +107,7 @@ func (s *Server) Router() http.Handler {
 		repos := v1.Group("/repositories", s.requireAuth())
 		repos.POST("", s.handleConnectRepository)
 		repos.POST("/demo", s.handleConnectDemo)
+		repos.POST("/archive", s.handleUploadArchive)
 		repos.GET("/:id", s.handleGetRepository)
 		repos.DELETE("/:id", s.requireRecentAuth(), s.handleDeleteRepository)
 		repos.GET("/:id/subscription", s.handleGetSubscription)

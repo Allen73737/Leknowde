@@ -136,8 +136,9 @@ eleven-test Playwright interaction suite.
   statistics, the repository list and a two-column Activity/Runtime rail. Account
   shortcuts and duplicate "where to go next" cards were removed.
 - Workspaces: create, rename, members and roles, delete.
-- Repositories: demo dataset, GitHub OAuth, GitHub/GitLab personal access
-  tokens, manual `owner/name`, re-index, delete.
+- Repositories: demo dataset, a local ZIP source snapshot (no Git host or token
+  needed), GitHub OAuth, GitHub/GitLab personal access tokens, manual
+  `owner/name`, re-index, delete.
 - Repository overview: composition, fan-in leaders, detected routes, commits
   (demo history labelled as fixtures), and merged health signals with deductions.
 - Explorer with Monaco and file tree; symbol index; dependency summary with
@@ -236,10 +237,12 @@ Last full run in this environment:
 | --- | --- |
 | `go build ./...` | pass |
 | `go vet ./...` | pass |
+| `go test ./...` | pass (includes archive, store and HTTP API tests) |
 | `backend/scripts/smoke.ps1` | `SMOKE_OK checks=62` |
 | `pytest` (ai-services) | 11 passed |
 | `npm run typecheck` | pass |
 | `npm run build` | pass (42 route files) |
+| Local archive upload (live API, SQLite) | pass: create, re-upload replacement, unsafe-path rejection, delete cleanup |
 | `npx playwright test` | 11 passed (Chromium, live stack) |
 | Browser smoke (Chrome, live stack) | pass, 0 page errors |
 
@@ -270,6 +273,15 @@ tested and exercised end to end on 2026-12-13: `go build ./...`, `go vet ./...`,
 signatures and audit-chain retention were checked against locally started
 services. Details and the remaining gaps are in
 `documentation/delivery-report.md` §2.4.
+
+The local-source increment (migration `0009`, ZIP upload, self-hosted indexing
+without a Git host) was verified the same day through the running API: a ZIP was
+stored, indexed with the deterministic parser fallback, re-uploaded with a
+smaller snapshot (stale files removed), a traversal archive was rejected to one
+safe file with two entries skipped, and deleting the repository removed its
+archive rows. Unit tests cover the archive reader and a stale-file deletion bug
+that previously let removed files survive re-indexing. Details and gaps are in
+`documentation/delivery-report.md` §2.5.
 
 Not implemented in this build:
 

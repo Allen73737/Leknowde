@@ -699,6 +699,11 @@ func (s *Server) handlePullRequests(c *gin.Context) {
 	if !okRepo {
 		return
 	}
+	if repo.Provider == "archive" {
+		ok(c, gin.H{"pull_requests": []any{}, "provider": repo.Provider, "demo": false,
+			"note": "Local source snapshots have no pull-request history."})
+		return
+	}
 	provider, err := gitprov.New(repo.Provider)
 	if err != nil {
 		fail(c, http.StatusBadRequest, "unsupported_provider", "Unsupported provider.")
@@ -741,6 +746,10 @@ type prAnalysis struct {
 func (s *Server) handleAnalyzePR(c *gin.Context) {
 	repo, okRepo := s.requireRepository(c)
 	if !okRepo {
+		return
+	}
+	if repo.Provider == "archive" {
+		fail(c, http.StatusBadRequest, "not_supported", "Local source snapshots have no pull requests to analyse.")
 		return
 	}
 	number := queryInt(c, "number", 0, 1, 1_000_000)

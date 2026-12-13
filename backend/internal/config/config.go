@@ -40,6 +40,11 @@ type Config struct {
 	RateLimitPerMin int
 	LogLevel        string
 
+	// ArchiveMaxBytes caps the compressed size of one uploaded source archive.
+	// ArchiveMaxUncompressed caps everything inside it after decompression.
+	ArchiveMaxBytes        int64
+	ArchiveMaxUncompressed int64
+
 	// StepUpWindowMinutes is how long a password confirmation unlocks
 	// destructive actions on the same session.
 	StepUpWindowMinutes int
@@ -118,6 +123,9 @@ func Load() Config {
 		WorkerCount:     envInt("INDEX_WORKER_COUNT", 2),
 		RateLimitPerMin: envInt("RATE_LIMIT_PER_MINUTE", 240),
 		LogLevel:        env("LOG_LEVEL", "info"),
+
+		ArchiveMaxBytes:        int64(envInt("ARCHIVE_MAX_BYTES", 16*1024*1024)),
+		ArchiveMaxUncompressed: int64(envInt("ARCHIVE_MAX_UNCOMPRESSED_BYTES", 64*1024*1024)),
 
 		StepUpWindowMinutes:       envInt("STEP_UP_WINDOW_MINUTES", 30),
 		DigestIntervalHours:       envInt("DIGEST_INTERVAL_HOURS", 6),

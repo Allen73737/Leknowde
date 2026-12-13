@@ -280,9 +280,55 @@ Playwright suite in this session.
   that one link as an anchor instead of a break.
 - Migration `0008_workflow_operations.sql` adds four tables and two columns.
 
+### 2.5 Local source archive (2026-12-13)
+
+Self-hosted instances can now index source without a Git host, an access token
+or outbound network access. `POST /api/v1/repositories/archive` accepts a ZIP
+multipart upload (`workspace_id`, `name`, `archive`), stores the extracted UTF-8
+text files in `source_archives`/`source_archive_files`, and queues the normal
+indexing pipeline through an archive-backed Provider. The interface adds the
+upload panel to the repository connect surface, a `snapshot` badge in the list,
+and explicit wording that no commit or pull-request history exists.
+
+Safety properties of the reader (`backend/internal/sourcearchive`): the
+compressed upload is capped (`ARCHIVE_MAX_BYTES`, 16 MiB default), entry count
+and per-file/expanded sizes are capped (`ARCHIVE_MAX_UNCOMPRESSED_BYTES`,
+64 MiB default), absolute and `..` paths, symlinks, encrypted entries, binaries,
+non-UTF-8 content, nested dependency/build folders and implicit directory entries
+are skipped with a reason; a crossed size limit aborts the whole upload. Files
+are read in memory and nothing is written outside the database.
+
+Verified on 2026-12-13 against a locally started API and a fresh SQLite database:
+
+- Migration `0009_source_archives.sql` applied (two tables and two indexes); a
+  four-file TypeScript ZIP was uploaded with `201`, the common `*-main/` root was
+  stripped, `README.md` and three `.ts`/`.tsx` files were stored with their exact
+  content, and the indexing job completed with the deterministic
+  `regex-fallback` parser while the AI service was unavailable.
+- Re-uploading a smaller snapshot to the same repository replaced the archive
+  and removed the two stale directory rows; the tree then returned exactly four
+  files. This exercised a real bug fix: `Store.DeleteFile` previously ran the
+  embeddings delete with one argument, so removed files silently survived every
+  re-index.
+- A crafted archive containing `../escaped.ts` and `..\windows.ts` kept only
+  `ok/real.ts` and reported two `unsafe path` skips; the repository tree showed
+  the single safe file.
+- Deleting the repository removed its `source_archives` and
+  `source_archive_files` rows. `GET /pull-requests` returns an empty list with an
+  explicit note for archive repositories instead of claiming provider data.
+- `go build ./...`, `go vet` (batched), `go test ./...`, `tsc --noEmit` and
+  `next build --turbopack` pass. New unit tests cover traversal, binaries,
+  dependency folders, implicit directories, limits, root stripping, dominant
+  language, and the stale-file cleanup.
+
+Not verified: ZIP only (no tar/tar.gz), PostgreSQL for the two new tables, very
+large archives beyond the configured caps, and a browser click-through of the new
+panel (the route and Next build were executed, but Playwright was not run in this
+session).
+
 ## 3. Database schema
 
-38 tables, one schema for SQLite and PostgreSQL (UUID ids as `TEXT`,
+40 tables, one schema for SQLite and PostgreSQL (UUID ids as `TEXT`,
 timestamps as RFC3339 `TEXT`, booleans as `INTEGER`).
 
 | Group | Tables |
@@ -290,6 +336,7 @@ timestamps as RFC3339 `TEXT`, booleans as `INTEGER`).
 | Identity | `users`, `user_preferences`, `password_resets`, `user_sessions` |
 | Organisations & access | `organizations`, `organization_members`, `workspaces`, `workspace_members` |
 | Sources | `repository_connections`, `integrations`, `repositories`, `repository_branches` |
+| Local snapshots | `source_archives`, `source_archive_files` |
 | Indexed content | `repository_files`, `code_symbols`, `commits`, `commit_files`, `embeddings` |
 | Graph | `graph_nodes`, `graph_edges` |
 | Analysis | `analysis_findings`, `impact_reports`, `generated_documents`, `pinned_explanations` |
@@ -300,11 +347,12 @@ timestamps as RFC3339 `TEXT`, booleans as `INTEGER`).
 | Operations | `indexing_jobs`, `notifications`, `audit_logs`, `schema_migrations` |
 
 Migrations are embedded in the Go binary (`backend/migrations/0001_core.sql`
-through `0008_workflow_operations.sql`) and applied once each, tracked in
-`schema_migrations`. Migrations `0001`–`0007` were applied and exercised against
-SQLite; the PostgreSQL path shares the same schema but was not run here.
-`0008` adds `user_sessions.last_auth_at`, `user_preferences.last_digest_at` and
-the three automation tables, and has not been applied anywhere yet.
+through `0009_source_archives.sql`) and applied once each, tracked in
+`schema_migrations`. Migrations `0001`–`0009` were applied and exercised against
+fresh SQLite databases; the PostgreSQL path shares the same schema but was not
+run here. `0008` adds `user_sessions.last_auth_at`,
+`user_preferences.last_digest_at` and the three automation tables. `0009` adds
+the two local-snapshot tables.
 
 ## 4. GitHub integration status
 
@@ -318,6 +366,10 @@ the three automation tables, and has not been applied anywhere yet.
 | Pull-request listing/analysis | Implemented | Demo repository returns labelled fixtures; live listing requires a connected provider. |
 | Webhooks / push-to-reindex | Implemented, verified locally | Per-repository secret (32 random bytes, AES-GCM at rest) signed as `X-Hub-Signature-256` (GitHub-style) or `X-Gitlab-Token` (GitLab). A verified branch push queues an indexing job; tags are ignored and an existing queued job for the branch is reused. Signature, replay, rejection, rotation and deletion paths were exercised with locally generated payloads; no live Git host has delivered a payload yet. |
 | GitHub sign-in (OAuth identity) | Not implemented | Only repository-access OAuth exists. |
+
+Local source snapshots are not a Git provider: a ZIP is uploaded, read in
+memory, stored as text rows and indexed through the same pipeline. This path is
+verified locally (§2.5) and needs no credentials or network access.
 
 ## 5. Docker, setup and environment
 
@@ -381,7 +433,6 @@ per-process; legal pages are templates requiring review.
 - PR comments/checks. Pull-request analysis exists but nothing is posted back to
   the Git host.
 - GitLab OAuth connect (PAT connect works).
-- Uploading a local archive to index (provider or demo sources only).
 - OAuth sign-in with GitHub/GitLab.
 - Multi-tenant billing, SSO, SCIM.
 - Full observability wiring (OTel pipeline scaffolded; services emit no spans).
@@ -414,7 +465,8 @@ per-process; legal pages are templates requiring review.
    survives an attacker with database write access.
 6. Implement the Neo4j adapter (or explicitly remove it from the roadmap) and a
    pgvector migration once vector volume justifies it.
-7. Add webhook-driven re-indexing and PR annotations.
+7. Add PR annotations; webhook-driven re-indexing exists, posting review results
+   back to the host does not.
 8. Obtain legal review of the privacy/terms templates.
 9. CI: a workflow now covers go build/vet/test, pytest, typecheck and the
    production build. Run it on GitHub once, then add the API smoke script and a

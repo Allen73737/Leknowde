@@ -366,7 +366,9 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
           description={
             repository.is_demo
               ? "Bundled fixtures. History is illustrative, not fetched from a live provider."
-              : "Fetched from the connected provider for this branch."
+              : repository.provider === "archive"
+                ? "Local snapshots carry no commit history; the index reflects the uploaded files."
+                : "Fetched from the connected provider for this branch."
           }
           icon={<GitCommitHorizontal className="h-4 w-4" aria-hidden="true" />}
         />
@@ -403,6 +405,14 @@ export default async function RepositoryOverviewPage({ params }: { params: Promi
           <span>
             Demo dataset. Commit history and pull-request metadata are bundled fixtures, not live provider
             data. The source files themselves are real.
+          </span>
+        </p>
+      ) : repository.provider === "archive" ? (
+        <p className="flex items-start gap-2 text-[0.8125rem] leading-relaxed text-faint">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            Local source snapshot. There is no Git remote, commit history or pull request behind this
+            repository. Uploading a new archive replaces the stored files and re-indexes them.
           </span>
         </p>
       ) : null}

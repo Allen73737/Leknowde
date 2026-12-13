@@ -7,7 +7,8 @@ import { errorFromResponse } from "./api-error";
  */
 export async function apiClient<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const isForm = typeof FormData !== "undefined" && init.body instanceof FormData;
+  if (init.body && !isForm && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   headers.set("Accept", "application/json");
   const response = await fetch(`/api/lk${path}`, {
     ...init,
@@ -44,4 +45,12 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
 
 export async function apiDelete<T>(path: string): Promise<T> {
   return apiClient<T>(path, { method: "DELETE" });
+}
+
+/**
+ * Uploads a multipart form (for example a source archive). Content-Type is left
+ * unset on purpose so the browser adds the boundary.
+ */
+export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  return apiClient<T>(path, { method: "POST", body: form });
 }

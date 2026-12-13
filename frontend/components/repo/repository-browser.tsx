@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   ArrowRight,
+  Archive,
   ChevronDown,
   ChevronUp,
   FileCode2,
@@ -12,6 +13,7 @@ import {
   GitFork,
   Search,
   Server,
+  Upload,
   X,
 } from "lucide-react";
 
@@ -22,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { apiClient, apiPost } from "@/lib/client-api";
+import { apiClient, apiPost, apiUpload } from "@/lib/client-api";
 import { cn, formatNumber, languageColor, relativeTime } from "@/lib/format";
 import type {
   Integration,
@@ -34,6 +36,14 @@ import type {
 } from "@/lib/types";
 
 type Filter = "all" | "ready" | "indexing" | "failed";
+
+type ArchiveUploadResponse = {
+  repository: Repository;
+  job: Job;
+  archive: { filename: string; file_count: number; skipped: number; total_bytes: number };
+  stripped_root?: string;
+  skipped?: { count: number };
+};
 
 export function RepositoryBrowser({
   workspaces,
@@ -164,7 +174,7 @@ export function RepositoryBrowser({
           </h2>
           <p className="mx-auto mt-1.5 max-w-md text-[0.875rem] leading-relaxed text-muted">
             {repositories.length === 0
-              ? "Connect the bundled demo dataset or a GitHub/GitLab repository to begin indexing."
+              ? "Connect the bundled demo dataset, upload a source archive, or connect a GitHub/GitLab repository to begin indexing."
               : "Clear the search or choose a different status filter."}
           </p>
           {repositories.length === 0 && workspaces[0] ? (
@@ -197,6 +207,7 @@ export function RepositoryBrowser({
                         {repository.full_name}
                       </span>
                       {repository.is_demo ? <Badge tone="warning">demo</Badge> : null}
+                      {repository.provider === "archive" ? <Badge>snapshot</Badge> : null}
                       {repository.visibility === "private" ? <Badge>private</Badge> : null}
                     </div>
                     <p className="mt-0.5 line-clamp-1 text-[0.75rem] leading-relaxed text-faint">
@@ -275,6 +286,8 @@ function ConnectPanel({
   const [providerRepos, setProviderRepos] = useState<ProviderRepository[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [archiveName, setArchiveName] = useState("");
+  const [archiveFile, setArchiveFile] = useState<File | null>(null);
 
   const connected = integrations.find((integration) => integration.provider === provider);
 
@@ -341,6 +354,38 @@ function ConnectPanel({
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not connect the repository.");
+      setBusy("");
+    }
+  }
+
+  async function uploadArchive() {
+    if (!workspaceID) {
+      setError("Choose a workspace first.");
+      return;
+    }
+    if (!archiveFile) {
+      setError("Choose a .zip file to upload.");
+      return;
+    }
+    setBusy("archive-upload");
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("workspace_id", workspaceID);
+      form.append("name", archiveName.trim());
+      form.append("archive", archiveFile);
+      const result = await apiUpload<ArchiveUploadResponse>("/repositories/archive", form);
+      const skipped = result.skipped?.count ?? 0;
+      toast.push({
+        tone: "neutral",
+        title: "Snapshot stored",
+        description: `${result.archive.file_count} text files queued for indexing${skipped > 0 ? `; ${skipped} entries skipped` : ""}.`,
+        link: { label: "Open repository", href: `/app/repositories/${result.repository.id}` },
+      });
+      router.push(`/app/repositories/${result.repository.id}`);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The archive could not be uploaded.");
       setBusy("");
     }
   }
@@ -488,6 +533,69 @@ function ConnectPanel({
           {validatedAs ? (
             <p className="mt-2.5 text-[0.875rem] text-success">Token accepted for {validatedAs}.</p>
           ) : null}
+        </div>
+      </div>
+
+      <div className="border-t border-line px-4 py-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Archive className="h-4 w-4 text-accent" aria-hidden="true" />
+          <h3 className="text-[0.9375rem] font-semibold text-ink">Local source archive</h3>
+          <Badge>no token</Badge>
+        </div>
+        <p className="mt-2 max-w-3xl text-[0.875rem] leading-relaxed text-muted">
+          Index a ZIP snapshot without a Git host or credentials, which makes air-gapped and
+          self-hosted analysis possible. Text files are read in memory, stored in this instance&apos;s
+          database and analysed like any other repository. Binary files and dependency, build and
+          vendor folders are skipped; commit and pull-request history are not invented.
+        </p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.2fr_auto] lg:items-end">
+          <Field label="Workspace" htmlFor="archive-workspace">
+            <Select
+              id="archive-workspace"
+              value={workspaceID}
+              onChange={(event) => setWorkspaceID(event.target.value)}
+              className="h-10"
+            >
+              {workspaces.map((workspace) => (
+                <option key={workspace.id} value={workspace.id}>
+                  {workspace.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field
+            label="Repository name"
+            htmlFor="archive-name"
+            hint="Letters, digits, dots, dashes and underscores. Defaults to the archive filename."
+          >
+            <Input
+              id="archive-name"
+              value={archiveName}
+              onChange={(event) => setArchiveName(event.target.value)}
+              placeholder="acme-platform"
+              className="h-10"
+            />
+          </Field>
+          <Field label="ZIP archive" htmlFor="archive-file" hint="ZIP only. Upload limits are enforced by the API.">
+            <input
+              id="archive-file"
+              type="file"
+              accept=".zip,application/zip"
+              onChange={(event) => setArchiveFile(event.target.files?.[0] ?? null)}
+              className="block h-10 w-full cursor-pointer rounded-lg border border-line bg-raised px-2.5 py-1.5 text-[0.8125rem] text-muted file:mr-2.5 file:rounded-md file:border-0 file:bg-surface file:px-2 file:py-1 file:text-[0.75rem] file:font-medium file:text-ink"
+            />
+          </Field>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            loading={busy === "archive-upload"}
+            disabled={!archiveFile}
+            onClick={uploadArchive}
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            Upload and index
+          </Button>
         </div>
       </div>
 

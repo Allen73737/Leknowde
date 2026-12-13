@@ -54,6 +54,10 @@ func (s *Server) handleConnectRepository(c *gin.Context) {
 		fail(c, http.StatusForbidden, "forbidden", "You are not a member of this workspace.")
 		return
 	}
+	if req.Provider == "archive" {
+		fail(c, http.StatusBadRequest, "use_archive_upload", "Local source repositories are created by uploading a ZIP snapshot, not by connecting a provider.")
+		return
+	}
 	provider, err := gitprov.New(req.Provider)
 	if err != nil {
 		fail(c, http.StatusBadRequest, "unsupported_provider", "Unsupported provider.")
@@ -152,7 +156,11 @@ func (s *Server) handleGetRepository(c *gin.Context) {
 	branches, _ := s.store.ListBranches(ctx, repo.ID)
 	jobs, _ := s.store.ListJobs(ctx, repo.ID, 5)
 	commits, _ := s.store.ListCommits(ctx, repo.ID, 12)
-	ok(c, gin.H{"repository": repo, "stats": stats, "branches": branches, "jobs": jobs, "commits": commits, "branch": branch})
+	response := gin.H{"repository": repo, "stats": stats, "branches": branches, "jobs": jobs, "commits": commits, "branch": branch}
+	if archive, found, err := s.store.SourceArchiveForRepository(ctx, repo.ID); err == nil && found {
+		response["archive"] = archive
+	}
+	ok(c, response)
 }
 
 func (s *Server) handleDeleteRepository(c *gin.Context) {

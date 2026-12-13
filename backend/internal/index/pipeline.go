@@ -101,19 +101,24 @@ func (p *Pipeline) Run(ctx context.Context, job models.Job) error {
 	if err := p.store.SetRepositoryStatus(ctx, repo.ID, "indexing", ""); err != nil {
 		return err
 	}
-	provider, err := gitprov.New(repo.Provider)
-	if err != nil {
-		return err
-	}
+	var provider gitprov.Provider
 	token := ""
-	if repo.Provider != "demo" {
-		orgID, err := p.store.WorkspaceOrgID(ctx, repo.WorkspaceID)
+	if repo.Provider == "archive" {
+		provider = newArchiveProvider(p.store, repo)
+	} else {
+		provider, err = gitprov.New(repo.Provider)
 		if err != nil {
 			return err
 		}
-		token, _, err = p.store.IntegrationToken(ctx, orgID, repo.Provider)
-		if err != nil {
-			return fmt.Errorf("no %s integration token is stored for this organization; reconnect the provider", repo.Provider)
+		if repo.Provider != "demo" {
+			orgID, err := p.store.WorkspaceOrgID(ctx, repo.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			token, _, err = p.store.IntegrationToken(ctx, orgID, repo.Provider)
+			if err != nil {
+				return fmt.Errorf("no %s integration token is stored for this organization; reconnect the provider", repo.Provider)
+			}
 		}
 	}
 
@@ -218,7 +223,9 @@ func (p *Pipeline) Run(ctx context.Context, job models.Job) error {
 	existing, _ := p.store.ListFilePaths(ctx, repo.ID, job.Branch)
 	for _, f := range existing {
 		if !seenPaths[f.Path] {
-			_ = p.store.DeleteFile(ctx, repo.ID, job.Branch, f.Path)
+			if err := p.store.DeleteFile(ctx, repo.ID, job.Branch, f.Path); err != nil {
+				p.store.AppendJobLog(ctx, job.ID, "Could not remove stale file "+f.Path+": "+err.Error())
+			}
 		}
 	}
 

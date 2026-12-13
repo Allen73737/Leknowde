@@ -271,7 +271,7 @@ func (s *Store) DeleteRepository(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	for _, table := range []string{"embeddings", "graph_edges", "graph_nodes", "code_symbols", "repository_files", "analysis_findings", "generated_documents"} {
+	for _, table := range []string{"embeddings", "graph_edges", "graph_nodes", "code_symbols", "repository_files", "analysis_findings", "generated_documents", "source_archive_files", "source_archives"} {
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE repository_id = ?`, table), id); err != nil {
 			return err
 		}

@@ -40,12 +40,16 @@ func (s *Store) DeleteFile(ctx context.Context, repoID, branch, filePath string)
 		return err
 	}
 	defer tx.Rollback()
-	for _, stmt := range []string{
-		`DELETE FROM code_symbols WHERE file_id = ?`,
-		`DELETE FROM embeddings WHERE repository_id = ? AND source_id = ?`,
-		`DELETE FROM repository_files WHERE id = ?`,
+	for _, statement := range []struct {
+		query string
+		args  []any
+	}{
+		{`DELETE FROM code_symbols WHERE file_id = ?`, []any{fileID}},
+		{`DELETE FROM embeddings WHERE repository_id = ? AND source_id = ?`, []any{repoID, fileID}},
+		{`DELETE FROM analysis_findings WHERE repository_id = ? AND file_path = ?`, []any{repoID, filePath}},
+		{`DELETE FROM repository_files WHERE id = ?`, []any{fileID}},
 	} {
-		if _, err := tx.ExecContext(ctx, stmt, fileID); err != nil {
+		if _, err := tx.ExecContext(ctx, statement.query, statement.args...); err != nil {
 			return err
 		}
 	}
