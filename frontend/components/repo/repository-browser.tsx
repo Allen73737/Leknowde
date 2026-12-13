@@ -364,7 +364,7 @@ function ConnectPanel({
       return;
     }
     if (!archiveFile) {
-      setError("Choose a .zip file to upload.");
+      setError("Choose a .zip, .tar or .tar.gz file to upload.");
       return;
     }
     setBusy("archive-upload");
@@ -543,7 +543,7 @@ function ConnectPanel({
           <Badge>no token</Badge>
         </div>
         <p className="mt-2 max-w-3xl text-[0.875rem] leading-relaxed text-muted">
-          Index a ZIP snapshot without a Git host or credentials, which makes air-gapped and
+          Index a ZIP, TAR or TAR.GZ snapshot without a Git host or credentials, which makes air-gapped and
           self-hosted analysis possible. Text files are read in memory, stored in this instance&apos;s
           database and analysed like any other repository. Binary files and dependency, build and
           vendor folders are skipped; commit and pull-request history are not invented.
@@ -576,11 +576,11 @@ function ConnectPanel({
               className="h-10"
             />
           </Field>
-          <Field label="ZIP archive" htmlFor="archive-file" hint="ZIP only. Upload limits are enforced by the API.">
+          <Field label="Source archive" htmlFor="archive-file" hint="ZIP, TAR or TAR.GZ. Size and entry limits are enforced by the API.">
             <input
               id="archive-file"
               type="file"
-              accept=".zip,application/zip"
+              accept=".zip,.tar,.tar.gz,.tgz,application/zip,application/x-tar,application/gzip"
               onChange={(event) => setArchiveFile(event.target.files?.[0] ?? null)}
               className="block h-10 w-full cursor-pointer rounded-lg border border-line bg-raised px-2.5 py-1.5 text-[0.8125rem] text-muted file:mr-2.5 file:rounded-md file:border-0 file:bg-surface file:px-2 file:py-1 file:text-[0.75rem] file:font-medium file:text-ink"
             />

@@ -104,9 +104,10 @@ an operator with database access can alter it.
 
 - Repository files are stored in the database for the indexed branch (bounded by
   `MAX_FILES_PER_REPO` and `MAX_FILE_BYTES`). They are not written to disk.
-- Uploaded ZIP snapshots are read in memory; only UTF-8 text is stored, bounded
-  by `ARCHIVE_MAX_BYTES` (compressed) and `ARCHIVE_MAX_UNCOMPRESSED_BYTES`.
-  Entries with absolute or escaping paths, symlinks and binaries are skipped.
+- Uploaded source snapshots (ZIP, TAR, TAR.GZ) are read in memory; only UTF-8
+  text is stored, bounded by `ARCHIVE_MAX_BYTES` (compressed) and
+  `ARCHIVE_MAX_UNCOMPRESSED_BYTES`. Entries with absolute or escaping paths,
+  symlinks, hard links and binaries are skipped.
 - Deleting an account cascades its notifications, conversations and documents;
   deleting a repository cascades its files, symbols, graph and analyses.
 - `GET /api/v1/users/me/export` returns one account's own data as JSON. It

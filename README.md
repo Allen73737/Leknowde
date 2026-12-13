@@ -93,7 +93,7 @@ PostgreSQL notes and reverse-proxy guidance.
 ## What is implemented
 
 All of the following was exercised in a real browser session against the
-running stack, with zero page errors, plus a 62-assertion API smoke test and an
+running stack, with zero page errors, plus a 69-assertion API smoke test and an
 eleven-test Playwright interaction suite.
 
 ### Public site
@@ -136,7 +136,7 @@ eleven-test Playwright interaction suite.
   statistics, the repository list and a two-column Activity/Runtime rail. Account
   shortcuts and duplicate "where to go next" cards were removed.
 - Workspaces: create, rename, members and roles, delete.
-- Repositories: demo dataset, a local ZIP source snapshot (no Git host or token
+- Repositories: demo dataset, a local ZIP/TAR/TAR.GZ source snapshot (no Git host or token
   needed), GitHub OAuth, GitHub/GitLab personal access tokens, manual
   `owner/name`, re-index, delete.
 - Repository overview: composition, fan-in leaders, detected routes, commits
@@ -211,7 +211,7 @@ samples/                 sample requests/payloads
 # API end-to-end (starts its own account, indexes the demo, removes it after)
 cd backend
 powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1
-# => SMOKE_OK checks=62
+# => SMOKE_OK checks=69
 
 # Intelligence service
 cd ai-services
@@ -238,11 +238,11 @@ Last full run in this environment:
 | `go build ./...` | pass |
 | `go vet ./...` | pass |
 | `go test ./...` | pass (includes archive, store and HTTP API tests) |
-| `backend/scripts/smoke.ps1` | `SMOKE_OK checks=62` |
+| `backend/scripts/smoke.ps1` | `SMOKE_OK checks=69` |
 | `pytest` (ai-services) | 11 passed |
 | `npm run typecheck` | pass |
 | `npm run build` | pass (42 route files) |
-| Local archive upload (live API, SQLite) | pass: create, re-upload replacement, unsafe-path rejection, delete cleanup |
+| Local archive upload (live API, SQLite) | pass: ZIP and TAR.GZ create/replace, traversal rejection, 401/403, entry and expansion caps, delete cleanup |
 | `npx playwright test` | 11 passed (Chromium, live stack) |
 | Browser smoke (Chrome, live stack) | pass, 0 page errors |
 
@@ -269,19 +269,22 @@ per-repository email, signed push webhooks, `/metrics` and `/ready`, account
 export, notification and audit retention, migration `0008`) was built, vetted,
 tested and exercised end to end on 2026-12-13: `go build ./...`, `go vet ./...`,
 `go test ./...`, `tsc --noEmit` and `next build` pass, the smoke suite reports
-`SMOKE_OK checks=62`, and the new endpoints, both email types, webhook
+`SMOKE_OK checks=69`, and the new endpoints, both email types, webhook
 signatures and audit-chain retention were checked against locally started
 services. Details and the remaining gaps are in
 `documentation/delivery-report.md` §2.4.
 
-The local-source increment (migration `0009`, ZIP upload, self-hosted indexing
-without a Git host) was verified the same day through the running API: a ZIP was
-stored, indexed with the deterministic parser fallback, re-uploaded with a
-smaller snapshot (stale files removed), a traversal archive was rejected to one
-safe file with two entries skipped, and deleting the repository removed its
-archive rows. Unit tests cover the archive reader and a stale-file deletion bug
-that previously let removed files survive re-indexing. Details and gaps are in
-`documentation/delivery-report.md` §2.5.
+The local-source increment (migration `0009`, self-hosted indexing without a Git
+host) was verified the same day through the running API. ZIP, TAR and TAR.GZ
+uploads are detected by magic bytes, stored, indexed with the deterministic
+parser fallback, and re-uploaded with stale files removed. A traversal archive
+kept only its safe file and reported the escaping entry, a 4,001-entry archive
+returned `400 too_many_files`, a 78 MiB expansion returned `413`, a 17 MiB
+upload returned `413`, non-members got `403` and anonymous uploads `401`.
+Sixteen checks ran in a dedicated archive suite and the smoke suite now reports
+`SMOKE_OK checks=69`. Unit tests cover the readers, the limits and a stale-file
+deletion bug that previously let removed files survive re-indexing. Details and
+gaps are in `documentation/delivery-report.md` §2.5.
 
 Not implemented in this build:
 

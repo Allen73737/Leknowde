@@ -31,6 +31,37 @@ function Post([string]$Path, $Body, [string]$Token) { Invoke-Api -Method Post -P
 function Put([string]$Path, $Body, [string]$Token) { Invoke-Api -Method Put -Path $Path -Body $Body -Token $Token }
 function Delete-R([string]$Path, [string]$Token) { Invoke-Api -Method Delete -Path $Path -Token $Token }
 
+# Multipart upload. Invoke-RestMethod cannot send a file on Windows PowerShell
+# 5.1, so this uses HttpClient and returns the status and raw body instead of
+# throwing, which lets the caller assert 4xx responses.
+function Send-File {
+  param(
+    [string]$Path,
+    [hashtable]$Fields,
+    [string]$Field,
+    [string]$FilePath,
+    [string]$Token
+  )
+  Add-Type -AssemblyName System.Net.Http
+  $client = New-Object System.Net.Http.HttpClient
+  try {
+    $client.DefaultRequestHeaders.Authorization =
+      New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $Token)
+    $multipart = New-Object System.Net.Http.MultipartFormDataContent
+    foreach ($key in $Fields.Keys) {
+      $multipart.Add((New-Object System.Net.Http.StringContent([string]$Fields[$key])), $key)
+    }
+    $bytes = [System.IO.File]::ReadAllBytes($FilePath)
+    $fileContent = New-Object System.Net.Http.ByteArrayContent -ArgumentList @(,$bytes)
+    $multipart.Add($fileContent, $Field, [System.IO.Path]::GetFileName($FilePath))
+    $response = $client.PostAsync("$base$Path", $multipart).GetAwaiter().GetResult()
+    $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+    return [pscustomobject]@{ Status = [int]$response.StatusCode; Body = $body }
+  } finally {
+    $client.Dispose()
+  }
+}
+
 function Expect {
   param([bool]$Condition, [string]$Message)
   $script:checks++
@@ -220,7 +251,38 @@ $integrations = Get-R "/integrations" $token
 Write-Host "   connected=$($integrations.integrations.Count) github_oauth=$($integrations.github_oauth_enabled)"
 Expect ($null -ne $integrations.integrations) "integrations endpoint responds"
 
-Write-Host "23. cleanup"
+Write-Host "23. local source archive"
+$archiveDir = Join-Path ([System.IO.Path]::GetTempPath()) ("lk-smoke-archive-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+$snapRoot = Join-Path $archiveDir "smoke-snapshot-main"
+New-Item -ItemType Directory -Force -Path (Join-Path $snapRoot "src") | Out-Null
+Set-Content -LiteralPath (Join-Path $snapRoot "README.md") -Value "# Smoke snapshot"
+Set-Content -LiteralPath (Join-Path $snapRoot "src\main.ts") -Value "export const ready = true;"
+$archivePath = Join-Path $archiveDir "smoke-snapshot.zip"
+Compress-Archive -Path $snapRoot -DestinationPath $archivePath -Force
+$upload = Send-File -Path "/repositories/archive" -Fields @{ workspace_id = $ws.id; name = "Smoke Snapshot" } -Field "archive" -FilePath $archivePath -Token $token
+Expect ($upload.Status -eq 201) "archive upload is accepted"
+$uploadJson = $upload.Body | ConvertFrom-Json
+Write-Host "   archive_files=$($uploadJson.archive.file_count) stripped=$($uploadJson.stripped_root) skipped=$($uploadJson.archive.skipped)"
+Expect ($uploadJson.repository.provider -eq "archive") "uploaded repository is labelled as a snapshot"
+Expect ($uploadJson.stripped_root -eq "smoke-snapshot-main") "archive upload strips the single enclosing folder"
+Expect ($uploadJson.archive.file_count -eq 2) "archive stores only the text files"
+$archiveRepoID = $uploadJson.repository.id
+for ($i = 0; $i -lt 40; $i++) {
+  $archiveJobs = Get-R "/repositories/$archiveRepoID/jobs" $token
+  if ($archiveJobs.jobs.Count -gt 0 -and $archiveJobs.jobs[0].status -eq "completed") { break }
+  Start-Sleep -Milliseconds 500
+}
+$archiveTree = Get-R "/repositories/$archiveRepoID/tree?branch=archive" $token
+Expect ($archiveTree.count -eq 2) "archive files are indexed through the normal pipeline"
+$badPath = Join-Path $archiveDir "not-an-archive.zip"
+Set-Content -LiteralPath $badPath -Value "this is not an archive"
+$bad = Send-File -Path "/repositories/archive" -Fields @{ workspace_id = $ws.id; name = "Bad Snapshot" } -Field "archive" -FilePath $badPath -Token $token
+Expect ($bad.Status -eq 400 -and $bad.Body -like "*invalid_archive*") "a non-archive upload is rejected with 400"
+$archiveDeleted = Delete-R "/repositories/$archiveRepoID" $token
+Expect ($archiveDeleted.status -eq "deleted") "archive repository can be deleted"
+Remove-Item -LiteralPath $archiveDir -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host "24. cleanup"
 $deleted = Delete-R "/repositories/$($repo.id)" $token
 Expect ($deleted.status -eq "deleted") "smoke repository was deleted"
 $stillThere = $false

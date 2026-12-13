@@ -55,7 +55,7 @@ func (s *Server) handleUploadArchive(c *gin.Context) {
 
 	headers := c.Request.MultipartForm.File["archive"]
 	if len(headers) == 0 {
-		fail(c, http.StatusBadRequest, "missing_archive", "Attach a .zip file in the field named archive.")
+		fail(c, http.StatusBadRequest, "missing_archive", "Attach a .zip, .tar or .tar.gz file in the field named archive.")
 		return
 	}
 	header := headers[0]
@@ -82,14 +82,15 @@ func (s *Server) handleUploadArchive(c *gin.Context) {
 	}
 	name := sanitizeArchiveName(c.PostForm("name"))
 	if name == "" {
-		name = sanitizeArchiveName(strings.TrimSuffix(filename, path.Ext(filename)))
+		base := strings.TrimSuffix(filename, ".gz")
+		name = sanitizeArchiveName(strings.TrimSuffix(base, path.Ext(base)))
 	}
 	if name == "" {
 		fail(c, http.StatusBadRequest, "invalid_name", "Give the repository a name containing letters, digits, dots, dashes or underscores.")
 		return
 	}
 
-	result, err := sourcearchive.ReadZip(data, filename, sourcearchive.Limits{
+	result, err := sourcearchive.ReadArchive(data, filename, sourcearchive.Limits{
 		MaxEntries:    s.cfg.MaxFilesPerRepo,
 		MaxFileBytes:  s.cfg.MaxFileBytes,
 		MaxTotalBytes: s.cfg.ArchiveMaxUncompressed,
@@ -109,7 +110,7 @@ func (s *Server) handleUploadArchive(c *gin.Context) {
 			fmt.Sprintf("The archive expands beyond %s. Upload a smaller snapshot.", humanBytes(maxExpanded)))
 		return
 	default:
-		fail(c, http.StatusBadRequest, "invalid_archive", "The file is not a readable ZIP archive.")
+		fail(c, http.StatusBadRequest, "invalid_archive", "The file is not a readable ZIP, TAR or TAR.GZ archive.")
 		return
 	}
 	if len(result.Files) == 0 {

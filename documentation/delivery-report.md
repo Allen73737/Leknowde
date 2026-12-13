@@ -46,7 +46,7 @@ additive and labelled with provider, model and uncertainty.
 | --- | --- |
 | API build | `go build ./...` → pass |
 | API static analysis | `go vet ./...` → pass |
-| API end-to-end | `SMOKE_OK checks=62`, including impact-narrative payload acceptance |
+| API end-to-end | `SMOKE_OK checks=69`, including impact-narrative payload acceptance |
 | Intelligence tests | 11 pytest tests pass |
 | Frontend types | `npm run typecheck` → pass |
 | Frontend production build | `npm run build` → pass, 42 route files (webpack); `next build --turbopack` also pass |
@@ -283,8 +283,9 @@ Playwright suite in this session.
 ### 2.5 Local source archive (2026-12-13)
 
 Self-hosted instances can now index source without a Git host, an access token
-or outbound network access. `POST /api/v1/repositories/archive` accepts a ZIP
-multipart upload (`workspace_id`, `name`, `archive`), stores the extracted UTF-8
+or outbound network access. `POST /api/v1/repositories/archive` accepts a ZIP,
+TAR or TAR.GZ multipart upload (`workspace_id`, `name`, `archive`), detects the
+container by magic bytes rather than the filename, stores the extracted UTF-8
 text files in `source_archives`/`source_archive_files`, and queues the normal
 indexing pipeline through an archive-backed Provider. The interface adds the
 upload panel to the repository connect surface, a `snapshot` badge in the list,
@@ -293,10 +294,12 @@ and explicit wording that no commit or pull-request history exists.
 Safety properties of the reader (`backend/internal/sourcearchive`): the
 compressed upload is capped (`ARCHIVE_MAX_BYTES`, 16 MiB default), entry count
 and per-file/expanded sizes are capped (`ARCHIVE_MAX_UNCOMPRESSED_BYTES`,
-64 MiB default), absolute and `..` paths, symlinks, encrypted entries, binaries,
-non-UTF-8 content, nested dependency/build folders and implicit directory entries
-are skipped with a reason; a crossed size limit aborts the whole upload. Files
-are read in memory and nothing is written outside the database.
+64 MiB default), absolute and `..` paths, symlinks, hard links, encrypted
+entries, binaries, non-UTF-8 content, nested dependency/build folders and
+implicit directory entries are skipped with a reason; a crossed size limit
+aborts the whole upload. A TAR.GZ stream is inflated under the same expansion
+cap before it is parsed. Files are read in memory and nothing is written outside
+the database.
 
 Verified on 2026-12-13 against a locally started API and a fresh SQLite database:
 
@@ -305,26 +308,36 @@ Verified on 2026-12-13 against a locally started API and a fresh SQLite database
   stripped, `README.md` and three `.ts`/`.tsx` files were stored with their exact
   content, and the indexing job completed with the deterministic
   `regex-fallback` parser while the AI service was unavailable.
+- A TAR.GZ snapshot of the same tree uploaded with `201`, stored four files,
+  stripped `mineral-notes-main/`, and indexed to the exact four expected tree
+  paths. TAR is detected by its header, TAR.GZ by the gzip magic, ZIP by `PK`.
 - Re-uploading a smaller snapshot to the same repository replaced the archive
   and removed the two stale directory rows; the tree then returned exactly four
   files. This exercised a real bug fix: `Store.DeleteFile` previously ran the
   embeddings delete with one argument, so removed files silently survived every
   re-index.
-- A crafted archive containing `../escaped.ts` and `..\windows.ts` kept only
-  `ok/real.ts` and reported two `unsafe path` skips; the repository tree showed
-  the single safe file.
+- A crafted ZIP containing `../escaped.ts` and `..\windows.ts` kept only
+  `ok/real.ts` and reported two `unsafe path` skips. A crafted TAR containing
+  `../escaped.ts` kept only `ok/real.ts`, reported the escaping entry and skipped
+  its `node_modules/` file.
+- Failure modes: a 4,001-entry ZIP returned `400 too_many_files`; a ZIP that
+  expands to roughly 78 MiB returned `413 archive_expands_too_large`; a 17 MiB
+  upload returned `413 upload_too_large`; a non-archive returned
+  `400 invalid_archive`; a non-member workspace returned `403`; an anonymous
+  upload returned `401`. No rejected upload created a repository.
 - Deleting the repository removed its `source_archives` and
   `source_archive_files` rows. `GET /pull-requests` returns an empty list with an
   explicit note for archive repositories instead of claiming provider data.
 - `go build ./...`, `go vet` (batched), `go test ./...`, `tsc --noEmit` and
-  `next build --turbopack` pass. New unit tests cover traversal, binaries,
-  dependency folders, implicit directories, limits, root stripping, dominant
-  language, and the stale-file cleanup.
+  `next build --turbopack` pass. New unit tests cover ZIP/TAR/TAR.GZ parsing,
+  traversal, binaries, dependency folders, implicit directories, both size caps,
+  root stripping and the stale-file cleanup. A dedicated 16-check archive suite
+  (`ARCHIVE_E2E_OK checks=16`) passes, and the smoke suite now reports
+  `SMOKE_OK checks=69`.
 
-Not verified: ZIP only (no tar/tar.gz), PostgreSQL for the two new tables, very
-large archives beyond the configured caps, and a browser click-through of the new
-panel (the route and Next build were executed, but Playwright was not run in this
-session).
+Not verified: PostgreSQL for the two new tables, concurrent re-uploads of the
+same repository, and a browser click-through of the new panel (the route and
+production build were executed, but Playwright was not run in this session).
 
 ## 3. Database schema
 
@@ -367,9 +380,9 @@ the two local-snapshot tables.
 | Webhooks / push-to-reindex | Implemented, verified locally | Per-repository secret (32 random bytes, AES-GCM at rest) signed as `X-Hub-Signature-256` (GitHub-style) or `X-Gitlab-Token` (GitLab). A verified branch push queues an indexing job; tags are ignored and an existing queued job for the branch is reused. Signature, replay, rejection, rotation and deletion paths were exercised with locally generated payloads; no live Git host has delivered a payload yet. |
 | GitHub sign-in (OAuth identity) | Not implemented | Only repository-access OAuth exists. |
 
-Local source snapshots are not a Git provider: a ZIP is uploaded, read in
-memory, stored as text rows and indexed through the same pipeline. This path is
-verified locally (§2.5) and needs no credentials or network access.
+Local source snapshots are not a Git provider: a ZIP, TAR or TAR.GZ is uploaded,
+read in memory, stored as text rows and indexed through the same pipeline. This
+path is verified locally (§2.5) and needs no credentials or network access.
 
 ## 5. Docker, setup and environment
 
