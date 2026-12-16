@@ -282,6 +282,7 @@ function ConnectPanel({
   const [owner, setOwner] = useState("");
   const [name, setName] = useState("");
   const [branch, setBranch] = useState("");
+  const [pathScope, setPathScope] = useState("");
   const [validatedAs, setValidatedAs] = useState("");
   const [providerRepos, setProviderRepos] = useState<ProviderRepository[]>([]);
   const [busy, setBusy] = useState("");
@@ -343,6 +344,7 @@ function ConnectPanel({
         private: repo?.private ?? false,
         html_url: repo?.html_url ?? "",
         external_id: repo?.external_id ?? "",
+        path_scope: pathScope.trim(),
       });
       toast.push({
         tone: "neutral",
@@ -373,6 +375,7 @@ function ConnectPanel({
       const form = new FormData();
       form.append("workspace_id", workspaceID);
       form.append("name", archiveName.trim());
+      form.append("path_scope", pathScope.trim());
       form.append("archive", archiveFile);
       const result = await apiUpload<ArchiveUploadResponse>("/repositories/archive", form);
       const skipped = result.skipped?.count ?? 0;
@@ -530,6 +533,22 @@ function ConnectPanel({
             </Button>
           </div>
 
+
+          <div className="mt-3.5">
+            <Field
+              label="Path scope (optional)"
+              htmlFor="provider-path-scope"
+              hint="Monorepo subdirectory to index, for example packages/web. Leave empty for the repository root. Paths are stored relative to this prefix."
+            >
+              <Input
+                id="provider-path-scope"
+                value={pathScope}
+                onChange={(event) => setPathScope(event.target.value)}
+                placeholder="packages/web"
+                className="h-10 font-mono text-[0.8125rem]"
+              />
+            </Field>
+          </div>
           {validatedAs ? (
             <p className="mt-2.5 text-[0.875rem] text-success">Token accepted for {validatedAs}.</p>
           ) : null}
@@ -548,7 +567,7 @@ function ConnectPanel({
           database and analysed like any other repository. Binary files and dependency, build and
           vendor folders are skipped; commit and pull-request history are not invented.
         </p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.2fr_auto] lg:items-end">
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.2fr_auto] lg:items-end">
           <Field label="Workspace" htmlFor="archive-workspace">
             <Select
               id="archive-workspace"
@@ -574,6 +593,19 @@ function ConnectPanel({
               onChange={(event) => setArchiveName(event.target.value)}
               placeholder="acme-platform"
               className="h-10"
+            />
+          </Field>
+          <Field
+            label="Path scope (optional)"
+            htmlFor="archive-path-scope"
+            hint="Subdirectory prefix inside the archive to index. Empty indexes the archive root."
+          >
+            <Input
+              id="archive-path-scope"
+              value={pathScope}
+              onChange={(event) => setPathScope(event.target.value)}
+              placeholder="packages/web"
+              className="h-10 font-mono text-[0.8125rem]"
             />
           </Field>
           <Field label="Source archive" htmlFor="archive-file" hint="ZIP, TAR or TAR.GZ. Size and entry limits are enforced by the API.">
@@ -644,7 +676,7 @@ function ConnectPanel({
             <ChevronUp className="hidden h-4 w-4 group-open:block" aria-hidden="true" />
             Connect by owner and repository name instead
           </summary>
-          <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_0.8fr_auto] sm:items-end">
+          <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_0.8fr_1fr_auto] sm:items-end">
             <Field label="Owner" htmlFor="repo-owner">
               <Input
                 id="repo-owner"
@@ -670,6 +702,15 @@ function ConnectPanel({
                 onChange={(event) => setBranch(event.target.value)}
                 placeholder="main"
                 className="h-10"
+              />
+            </Field>
+            <Field label="Path scope" htmlFor="repo-path-scope" hint="Optional monorepo subdirectory.">
+              <Input
+                id="repo-path-scope"
+                value={pathScope}
+                onChange={(event) => setPathScope(event.target.value)}
+                placeholder="packages/web"
+                className="h-10 font-mono text-[0.8125rem]"
               />
             </Field>
             <Button type="button" size="sm" loading={busy === "connect"} onClick={() => connect()}>

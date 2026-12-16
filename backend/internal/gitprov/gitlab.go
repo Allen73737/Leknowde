@@ -152,7 +152,8 @@ func (g *GitLab) ListBranches(ctx context.Context, token, owner, name string) ([
 	return out, nil
 }
 
-func (g *GitLab) ListTree(ctx context.Context, token, owner, name, branch string, maxFiles int) ([]FileEntry, error) {
+func (g *GitLab) ListTree(ctx context.Context, token, owner, name, branch, prefix string, maxFiles int) ([]FileEntry, error) {
+	prefix = strings.Trim(strings.ReplaceAll(strings.TrimSpace(prefix), "\\", "/"), "/")
 	out := []FileEntry{}
 	for page := 1; page <= 20; page++ {
 		body, _, err := g.get(ctx, token, fmt.Sprintf("/projects/%s/repository/tree?recursive=true&per_page=100&page=%d&ref=%s", projectID(owner, name), page, url.QueryEscape(branch)))
@@ -169,6 +170,9 @@ func (g *GitLab) ListTree(ctx context.Context, token, owner, name, branch string
 		}
 		for _, t := range raw {
 			if t.Type != "blob" || ShouldSkipPath(t.Path) {
+				continue
+			}
+			if prefix != "" && !strings.HasPrefix(t.Path, prefix+"/") {
 				continue
 			}
 			if !IsIndexable(DetectLanguage(t.Path)) && DetectLanguage(t.Path) != "Markdown" && DetectLanguage(t.Path) != "JSON" {

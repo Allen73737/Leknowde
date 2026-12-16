@@ -31,7 +31,7 @@ func (s *Store) DeleteEmbeddingsForSource(ctx context.Context, repoID, sourceKin
 }
 
 func (s *Store) ListEmbeddings(ctx context.Context, repoID string) ([]models.Embedding, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, file_path, content, vector, source_kind FROM embeddings WHERE repository_id = ?`, repoID)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, file_path, content, vector, source_kind, model FROM embeddings WHERE repository_id = ?`, repoID)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func (s *Store) ListEmbeddings(ctx context.Context, repoID string) ([]models.Emb
 	for rows.Next() {
 		var e models.Embedding
 		var vec string
-		if err := rows.Scan(&e.ID, &e.FilePath, &e.Content, &vec, &e.Kind); err != nil {
+		if err := rows.Scan(&e.ID, &e.FilePath, &e.Content, &vec, &e.Kind, &e.Model); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(vec), &e.Vector)
@@ -55,18 +55,67 @@ func (s *Store) CountEmbeddings(ctx context.Context, repoID string) (int, error)
 	return n, err
 }
 
+// PathScopeFilter restricts retrieval to a file, a module prefix, or a set of
+// contract-linked files. Zero fields mean the whole repository. NoMatch marks
+// an explicit empty selection (a contract with no linked files).
+type PathScopeFilter struct {
+	Exact   string
+	Prefix  string
+	Paths   []string
+	NoMatch bool
+}
+
+func (f PathScopeFilter) hasScope() bool {
+	return f.Exact != "" || f.Prefix != "" || len(f.Paths) > 0
+}
+
+func (f PathScopeFilter) clauses(column string) ([]string, []any) {
+	clauses := []string{}
+	args := []any{}
+	if f.Exact != "" {
+		clauses = append(clauses, column+" = ?")
+		args = append(args, f.Exact)
+	}
+	if f.Prefix != "" {
+		prefix := strings.TrimSuffix(f.Prefix, "/")
+		clauses = append(clauses, "("+column+" = ? OR "+column+" LIKE ?)")
+		args = append(args, prefix, prefix+"/%")
+	}
+	if len(f.Paths) > 0 {
+		placeholders := make([]string, len(f.Paths))
+		for i, p := range f.Paths {
+			placeholders[i] = "?"
+			args = append(args, p)
+		}
+		clauses = append(clauses, column+" IN ("+strings.Join(placeholders, ",")+")")
+	}
+	return clauses, args
+}
+
 // CandidateChunks narrows the vector search space using keyword matching before
 // scoring in memory, which keeps retrieval bounded on large repositories.
-func (s *Store) CandidateChunks(ctx context.Context, repoID string, terms []string, limit int) ([]models.Embedding, error) {
-	conditions := make([]string, 0, len(terms))
+func (s *Store) CandidateChunks(ctx context.Context, repoID string, terms []string, limit int, filter PathScopeFilter) ([]models.Embedding, error) {
+	if filter.NoMatch {
+		return []models.Embedding{}, nil
+	}
+	conditions := make([]string, 0, len(terms)+1)
 	args := []any{repoID}
+	if filter.hasScope() {
+		scopeClauses, scopeArgs := filter.clauses("file_path")
+		conditions = append(conditions, "("+strings.Join(scopeClauses, " OR ")+")")
+		args = append(args, scopeArgs...)
+	}
+	termClauses := make([]string, 0, len(terms))
 	for _, t := range terms {
-		conditions = append(conditions, "LOWER(content) LIKE ?")
+		termClauses = append(termClauses, "LOWER(content) LIKE ?")
 		args = append(args, "%"+strings.ToLower(t)+"%")
 	}
-	q := `SELECT id, file_path, content, vector, source_kind FROM embeddings WHERE repository_id = ?`
+	if len(termClauses) > 0 {
+		conditions = append(conditions, "("+strings.Join(termClauses, " OR ")+")")
+	}
+	q := `SELECT id, file_path, content, vector, source_kind, model FROM embeddings WHERE repository_id = ?`
 	if len(conditions) > 0 {
-		q += " AND (" + strings.Join(conditions, " OR ") + ")"
+		q += " AND " + strings.Join(conditions, " AND ")
 	}
 	q += " LIMIT ?"
 	args = append(args, limit)
@@ -79,7 +128,7 @@ func (s *Store) CandidateChunks(ctx context.Context, repoID string, terms []stri
 	for rows.Next() {
 		var e models.Embedding
 		var vec string
-		if err := rows.Scan(&e.ID, &e.FilePath, &e.Content, &vec, &e.Kind); err != nil {
+		if err := rows.Scan(&e.ID, &e.FilePath, &e.Content, &vec, &e.Kind, &e.Model); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(vec), &e.Vector)
@@ -101,14 +150,22 @@ type FileHit struct {
 	Line      int    `json:"line"`
 }
 
-func (s *Store) SearchFiles(ctx context.Context, repoID, branch, query string, limit int) ([]FileHit, error) {
+func (s *Store) SearchFiles(ctx context.Context, repoID, branch, query string, limit int, filter PathScopeFilter) ([]FileHit, error) {
 	q := strings.TrimSpace(query)
-	if q == "" {
+	if q == "" || filter.NoMatch {
 		return []FileHit{}, nil
 	}
 	like := "%" + strings.ToLower(q) + "%"
+	where := `repository_id = ? AND branch = ? AND is_binary = 0 AND LOWER(content) LIKE ?`
+	args := []any{repoID, branch, like}
+	if filter.hasScope() {
+		clauses, scopeArgs := filter.clauses("path")
+		where += " AND (" + strings.Join(clauses, " OR ") + ")"
+		args = append(args, scopeArgs...)
+	}
+	args = append(args, 100)
 	rows, err := s.DB.QueryContext(ctx, `SELECT path, language, line_count, content FROM repository_files
-		WHERE repository_id = ? AND branch = ? AND is_binary = 0 AND LOWER(content) LIKE ? LIMIT 100`, repoID, branch, like)
+		WHERE `+where+` LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -143,8 +200,8 @@ func (s *Store) SearchFiles(ctx context.Context, repoID, branch, query string, l
 
 // SearchSymbols ranks declarations whose name or qualified name matches any
 // query token.
-func (s *Store) SearchSymbols(ctx context.Context, repoID string, terms []string, limit int) ([]models.Symbol, error) {
-	if len(terms) == 0 {
+func (s *Store) SearchSymbols(ctx context.Context, repoID string, terms []string, limit int, filter PathScopeFilter) ([]models.Symbol, error) {
+	if len(terms) == 0 || filter.NoMatch {
 		return []models.Symbol{}, nil
 	}
 	conditions := make([]string, 0, len(terms))
@@ -154,10 +211,16 @@ func (s *Store) SearchSymbols(ctx context.Context, repoID string, terms []string
 		like := "%" + strings.ToLower(t) + "%"
 		args = append(args, like, like)
 	}
+	where := `c.repository_id = ? AND (` + strings.Join(conditions, " OR ") + `)`
+	if filter.hasScope() {
+		clauses, scopeArgs := filter.clauses("f.path")
+		where += " AND (" + strings.Join(clauses, " OR ") + ")"
+		args = append(args, scopeArgs...)
+	}
 	q := `SELECT c.id, c.file_id, f.path, c.kind, c.name, c.qualified_name, c.signature, c.start_line, c.end_line,
 		c.exported, c.doc_comment, COALESCE(c.parent_symbol_id,'')
 		FROM code_symbols c JOIN repository_files f ON f.id = c.file_id
-		WHERE c.repository_id = ? AND (` + strings.Join(conditions, " OR ") + `)
+		WHERE ` + where + `
 		ORDER BY CASE c.kind WHEN 'function' THEN 0 WHEN 'class' THEN 1 WHEN 'component' THEN 2 ELSE 3 END, c.name ASC LIMIT ?`
 	args = append(args, limit)
 	rows, err := s.DB.QueryContext(ctx, q, args...)
@@ -228,22 +291,22 @@ func (s *Store) SearchSymbolsForUser(ctx context.Context, userID, query string, 
 
 // Stats collects repository counters used by dashboards and health reports.
 type RepoStats struct {
-	Files        int            `json:"files"`
-	Symbols      int            `json:"symbols"`
-	Functions    int            `json:"functions"`
-	Classes      int            `json:"classes"`
-	Components   int            `json:"components"`
-	APIs         int            `json:"apis"`
-	Tests        int            `json:"tests"`
-	Lines        int            `json:"lines"`
-	Edges        int            `json:"edges"`
-	Nodes        int            `json:"nodes"`
-	Chunks       int            `json:"chunks"`
-	Languages    map[string]int `json:"languages"`
-	TopFiles     []FileHit      `json:"top_files"`
-	DiskBytes    int64          `json:"disk_bytes"`
-	Findings     int            `json:"findings"`
-	Critical     int            `json:"critical_findings"`
+	Files      int            `json:"files"`
+	Symbols    int            `json:"symbols"`
+	Functions  int            `json:"functions"`
+	Classes    int            `json:"classes"`
+	Components int            `json:"components"`
+	APIs       int            `json:"apis"`
+	Tests      int            `json:"tests"`
+	Lines      int            `json:"lines"`
+	Edges      int            `json:"edges"`
+	Nodes      int            `json:"nodes"`
+	Chunks     int            `json:"chunks"`
+	Languages  map[string]int `json:"languages"`
+	TopFiles   []FileHit      `json:"top_files"`
+	DiskBytes  int64          `json:"disk_bytes"`
+	Findings   int            `json:"findings"`
+	Critical   int            `json:"critical_findings"`
 }
 
 func (s *Store) RepoStats(ctx context.Context, repoID, branch string) (RepoStats, error) {
@@ -294,14 +357,14 @@ func (s *Store) RepoStats(ctx context.Context, repoID, branch string) (RepoStats
 
 // DashboardStats aggregates cross-workspace metrics for the main dashboard.
 type DashboardStats struct {
-	Workspaces   int `json:"workspaces"`
-	Repositories int `json:"repositories"`
-	Ready        int `json:"ready_repositories"`
-	Files        int `json:"files"`
-	Symbols      int `json:"symbols"`
-	Findings     int `json:"findings"`
-	Critical     int `json:"critical_findings"`
-	IndexingJobs int `json:"active_jobs"`
+	Workspaces    int `json:"workspaces"`
+	Repositories  int `json:"repositories"`
+	Ready         int `json:"ready_repositories"`
+	Files         int `json:"files"`
+	Symbols       int `json:"symbols"`
+	Findings      int `json:"findings"`
+	Critical      int `json:"critical_findings"`
+	IndexingJobs  int `json:"active_jobs"`
 	Conversations int `json:"conversations"`
 	ImpactReports int `json:"impact_reports"`
 }

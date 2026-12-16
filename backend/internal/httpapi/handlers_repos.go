@@ -44,6 +44,7 @@ func (s *Server) handleConnectRepository(c *gin.Context) {
 		Private       bool   `json:"private"`
 		HTMLURL       string `json:"html_url"`
 		ExternalID    string `json:"external_id"`
+		PathScope     string `json:"path_scope"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "invalid_request", "workspace_id, provider and name are required.")
@@ -52,6 +53,10 @@ func (s *Server) handleConnectRepository(c *gin.Context) {
 	ctx := c.Request.Context()
 	if _, err := s.store.WorkspaceRole(ctx, req.WorkspaceID, userID(c)); err != nil {
 		fail(c, http.StatusForbidden, "forbidden", "You are not a member of this workspace.")
+		return
+	}
+	if _, err := store.NormalizePathScope(req.PathScope); err != nil {
+		fail(c, http.StatusBadRequest, "invalid_scope", err.Error())
 		return
 	}
 	if req.Provider == "archive" {
@@ -94,6 +99,7 @@ func (s *Server) handleConnectRepository(c *gin.Context) {
 		Description: firstNonEmpty(meta.Description, req.Description), Language: firstNonEmpty(meta.Language, req.Language),
 		Visibility: visibilityOf(meta.Private || req.Private), HTMLURL: firstNonEmpty(meta.HTMLURL, req.HTMLURL),
 		DefaultBranch: req.Branch, ExternalID: firstNonEmpty(meta.ExternalID, req.ExternalID), Private: meta.Private || req.Private,
+		PathScope: req.PathScope,
 	})
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "create_failed", "Could not save the repository: "+err.Error())
@@ -315,16 +321,20 @@ func (s *Server) handleSearch(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 	branch := branchOrDefault(c, repo)
-	files, err := s.store.SearchFiles(ctx, repo.ID, branch, query, 20)
+	files, err := s.store.SearchFiles(ctx, repo.ID, branch, query, 20, store.PathScopeFilter{})
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "search_failed", "Search failed.")
 		return
 	}
-	symbols, _ := s.store.SearchSymbols(ctx, repo.ID, retrieval.Tokenize(query), 20)
-	hybrid, _ := retrieval.Search(ctx, s.store, repo.ID, branch, query, 8)
+	symbols, _ := s.store.SearchSymbols(ctx, repo.ID, retrieval.Tokenize(query), 20, store.PathScopeFilter{})
+	hybrid, _ := retrieval.SearchWithOptions(ctx, s.store, repo.ID, branch, query, retrieval.Options{
+		Limit: 8, Embedder: s.embedder(),
+	})
 	ok(c, gin.H{
 		"query": query, "files": files, "symbols": symbols,
 		"evidence": hybrid.Evidence, "strategy": hybrid.Strategy, "candidates": hybrid.Candidates,
+		"embedding_mode": hybrid.EmbeddingMode, "embedding_notice": hybrid.EmbeddingNotice,
+		"vector_model": hybrid.VectorModel, "fusion": hybrid.Fusion, "budget": hybrid.Budget,
 	})
 }
 

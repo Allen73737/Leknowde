@@ -124,10 +124,15 @@ func (s *Server) handleUploadArchive(c *gin.Context) {
 		language = "Text"
 	}
 	description := fmt.Sprintf("Local source snapshot uploaded as %s. No commit or pull-request history is recorded; the index reflects this upload.", filename)
+	if _, err := store.NormalizePathScope(c.PostForm("path_scope")); err != nil {
+		fail(c, http.StatusBadRequest, "invalid_scope", err.Error())
+		return
+	}
 	repo, err := s.store.CreateRepository(ctx, store.NewRepository{
 		WorkspaceID: workspaceID, Provider: "archive", Name: name,
 		Description: description, Language: language, Visibility: "private",
 		DefaultBranch: archiveBranch, ExternalID: filename, Private: true,
+		PathScope: c.PostForm("path_scope"),
 	})
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "create_failed", "Could not save the repository: "+err.Error())

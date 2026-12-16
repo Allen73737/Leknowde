@@ -78,6 +78,7 @@ export interface Repository {
   default_branch: string;
   status: RepositoryStatus | string;
   parser_mode: string;
+  path_scope: string;
   last_indexed_at: string;
   last_indexed_commit: string;
   is_demo: boolean;
@@ -396,6 +397,11 @@ export interface SearchResponse {
   evidence: Evidence[];
   strategy: string;
   candidates: number;
+  fusion?: string;
+  embedding_mode?: string;
+  embedding_notice?: string;
+  vector_model?: string;
+  budget?: RetrievalBudget;
 }
 
 export interface DependencyRelationCount {
@@ -649,17 +655,76 @@ export interface DocumentResponse {
   repository: Repository;
 }
 
+export interface ChatScopeRequest {
+  kind: "repo" | "file" | "module" | "contract";
+  file_path?: string;
+  module?: string;
+  method?: string;
+  route?: string;
+}
+
+export interface AnswerCitation {
+  file_path: string;
+  symbol?: string;
+  unit: number;
+}
+
+export interface AnswerContract {
+  passed: boolean;
+  grounded: boolean;
+  confidence: string;
+  citations: AnswerCitation[];
+  cited_files: string[];
+  claim_units: number;
+  uncited_claims: number;
+  required_citation: boolean;
+  rule: string;
+  notice?: string;
+}
+
+export interface RetrievalBudget {
+  max_candidate_chunks: number;
+  candidate_chunks: number;
+  evidence_supplied: number;
+  approx_tokens: number;
+}
+
 export interface ChatResponse {
   conversation_id: string;
   completed: boolean;
-  mode?: "generated" | "retrieval" | string;
+  mode?: "generated" | "retrieval" | "insufficient" | string;
   answer: string;
   notice?: string;
   detail?: string;
   evidence: Evidence[];
   symbols?: Symbol[];
+  files?: string[];
   strategy?: string;
+  fusion?: string;
   candidates?: number;
+  embedding_mode?: string;
+  embedding_notice?: string;
+  vector_model?: string;
+  budget?: RetrievalBudget;
+  what_i_read?: {
+    kind: string;
+    scope: string;
+    files: string[];
+    candidate_chunks: number;
+    max_candidate_chunks: number;
+    evidence_supplied: number;
+    approx_tokens: number;
+    embedding_mode: string;
+    candidate_limit_reached: boolean;
+    note: string;
+  };
+  scope?: { kind: string; label: string; notice?: string };
+  scope_notice?: string;
+  grounded?: boolean;
+  contract?: AnswerContract;
+  fallback_contract?: AnswerContract;
+  fallback_used?: boolean;
+  withheld_generated?: boolean;
   confidence: Confidence | string;
   uncertainty?: string;
   model?: string;
@@ -1390,6 +1455,8 @@ export interface PolicyConfig {
   require_doc_current: boolean;
   min_bus_factor: number;
   ignore_paths: string[];
+  license_allow?: string[];
+  license_deny?: string[];
 }
 
 export interface PolicyRunSummary {
@@ -1446,4 +1513,80 @@ export interface PolicyRunsResponse {
 
 export interface PolicyRunResponse {
   run: PolicyRun;
+}
+
+// ---------------------------------------------------------------------------
+// Supply chain, risk and repository scope (features 8, 9, 11)
+// ---------------------------------------------------------------------------
+
+export interface SupplyDependency {
+  name: string;
+  version: string;
+  ecosystem: string;
+  license: string;
+  source_file: string;
+  direct: boolean;
+}
+
+export interface LicenseCount {
+  license: string;
+  count: number;
+}
+
+export interface LicensesResponse {
+  branch: string;
+  path_scope: string;
+  license_count: number;
+  unknown_license: number;
+  licenses: LicenseCount[];
+  dependencies: SupplyDependency[];
+  dependency_count: number;
+  truncated: boolean;
+  manifest_files: string[];
+  limitations: string[];
+  notice: string;
+}
+
+export interface RiskResponse {
+  branch: string;
+  path_scope: string;
+  method: string;
+  notice: string;
+  files_scanned: number;
+  findings: Finding[];
+  counts: {
+    severity: Record<string, number>;
+    by_kind: Record<string, number>;
+    total: number;
+  };
+  advisories_imported: number;
+  advisory_matches: number;
+  generated_at: string;
+  limitations: string[];
+}
+
+export interface OSVAdvisory {
+  id?: string;
+  advisory_id: string;
+  ecosystem: string;
+  package_name: string;
+  summary: string;
+  severity: string;
+  affected_versions: string;
+  fixed_version: string;
+  source?: string;
+  imported_by?: string;
+  imported_at?: string;
+}
+
+export interface AdvisoriesResponse {
+  advisories: OSVAdvisory[];
+  count: number;
+  notice: string;
+}
+
+export interface ScopeUpdateResponse {
+  repository: Repository;
+  job: Job;
+  note: string;
 }

@@ -69,6 +69,30 @@ function Expect {
   Write-Host "   ok: $Message"
 }
 
+function Get-Raw {
+  param([string]$Path, [string]$Token)
+  $headers = @{}
+  if ($Token) { $headers["Authorization"] = "Bearer $Token" }
+  $response = Invoke-WebRequest -Method Get -Uri "$base$Path" -Headers $headers -UseBasicParsing -TimeoutSec 60
+  if ($response.Content -is [byte[]]) {
+    return [System.Text.Encoding]::UTF8.GetString($response.Content)
+  }
+  return [string]$response.Content
+}
+
+function Invoke-ApiExpectError {
+  param([string]$Method, [string]$Path, $Body, [string]$Token)
+  try {
+    Invoke-Api -Method $Method -Path $Path -Body $Body -Token $Token | Out-Null
+    return 0
+  } catch {
+    if ($_.Exception.Response) {
+      return [int]$_.Exception.Response.StatusCode
+    }
+    return -1
+  }
+}
+
 Write-Host "1. health"
 $health = Get-R "/health"
 Write-Host "   status=$($health.status) db=$($health.database.driver) ai=$($health.ai_service.status) parser=$($health.ai_service.detail.parser) llm=$($health.ai_service.detail.llm.configured)"
@@ -282,7 +306,202 @@ $archiveDeleted = Delete-R "/repositories/$archiveRepoID" $token
 Expect ($archiveDeleted.status -eq "deleted") "archive repository can be deleted"
 Remove-Item -LiteralPath $archiveDir -Recurse -Force -ErrorAction SilentlyContinue
 
-Write-Host "24. cleanup"
+Write-Host "24. hybrid retrieval metadata + scoped chat contract"
+$search = Get-R "/repositories/$($repo.id)/search?q=refresh%20token" $token
+Write-Host "   embedding_mode=$($search.embedding_mode) fusion=$($search.fusion) budget=$($search.budget.max_candidate_chunks) model=$($search.vector_model)"
+Expect ([bool]$search.embedding_mode) "search reports its embedding mode (lexical or neural)"
+Expect ($search.fusion -eq "rrf") "search fuses signals with reciprocal-rank fusion"
+Expect ($search.budget.max_candidate_chunks -eq 900) "search reports its default candidate budget"
+$chatRepo = Post "/repositories/$($repo.id)/chat" @{ question = "How does refresh token rotation work?"; scope = @{ kind = "repo" }; budget = 300 } $token
+Write-Host "   repo scope: mode=$($chatRepo.mode) confidence=$($chatRepo.confidence) evidence=$($chatRepo.evidence.Count) contract_passed=$($chatRepo.contract.passed) embedding=$($chatRepo.embedding_mode)"
+Expect ($chatRepo.evidence.Count -gt 0) "repo-scoped chat returns retrieved evidence"
+Expect ($chatRepo.scope.kind -eq "repo") "chat echoes the whole-project scope"
+Expect ($chatRepo.budget.max_candidate_chunks -eq 300) "chat honours the requested candidate budget"
+Expect ($chatRepo.budget.candidate_chunks -le 300) "chat never exceeds the candidate budget"
+Expect ($chatRepo.contract.required_citation -eq $true) "answer-quality contract is reported as requiring citations"
+Expect ($chatRepo.what_i_read.files.Count -gt 0) "chat reports which files were read"
+Expect ([bool]$chatRepo.embedding_mode) "chat reports the embedding mode used"
+if ($chatRepo.mode -eq "generated") {
+  Expect ($chatRepo.contract.passed -eq $true) "a generated answer is only returned when the contract passes"
+} else {
+  Expect ($chatRepo.withheld_generated -eq $true -or [bool]$chatRepo.notice) "an ungrounded or ungenerated answer is explained, not fabricated"
+}
+
+$chatFile = Post "/repositories/$($repo.id)/chat" @{ question = "How does refresh token rotation work?"; scope = @{ kind = "file"; file_path = "server/src/auth/refresh.ts" } } $token
+Write-Host "   file scope: mode=$($chatFile.mode) scope=$($chatFile.scope.label) evidence=$($chatFile.evidence.Count)"
+Expect ($chatFile.scope.kind -eq "file") "chat echoes the file scope"
+Expect ($chatFile.evidence.Count -gt 0) "file-scoped chat finds evidence"
+$leaked = @($chatFile.evidence | Where-Object { $_.file_path -ne "server/src/auth/refresh.ts" })
+Expect ($leaked.Count -eq 0) "file scope never returns evidence from another file"
+
+$chatModule = Post "/repositories/$($repo.id)/chat" @{ question = "How are tokens validated and rotated?"; scope = @{ kind = "module"; module = "server/src/auth" } } $token
+Write-Host "   module scope: scope=$($chatModule.scope.label) evidence=$($chatModule.evidence.Count)"
+Expect ($chatModule.scope.kind -eq "module") "chat echoes the module scope"
+Expect ($chatModule.evidence.Count -gt 0) "module-scoped chat finds evidence"
+$outside = @($chatModule.evidence | Where-Object { $_.file_path -notlike "server/src/auth/*" })
+Expect ($outside.Count -eq 0) "module scope never returns evidence outside the prefix"
+
+$chatMissing = Post "/repositories/$($repo.id)/chat" @{ question = "Where is the missing file implemented?"; scope = @{ kind = "file"; file_path = "does/not/exist.ts" } } $token
+Write-Host "   missing file scope: mode=$($chatMissing.mode) confidence=$($chatMissing.confidence) evidence=$($chatMissing.evidence.Count) scope_notice=$($chatMissing.scope.notice)"
+Expect ($chatMissing.evidence.Count -eq 0) "a scope matching nothing returns no evidence instead of widening"
+Expect ($chatMissing.confidence -eq "insufficient") "a scope matching nothing is marked insufficient evidence"
+Expect ($chatMissing.contract.passed -eq $false) "the answer contract fails when nothing was retrieved"
+Expect ([bool]$chatMissing.scope.notice) "a scope matching nothing explains itself"
+
+$chatContract = Post "/repositories/$($repo.id)/chat" @{ question = "Which handler serves this route?"; scope = @{ kind = "contract"; method = "GET"; route = "/definitely/not/a/route" } } $token
+Write-Host "   contract scope miss: kind=$($chatContract.scope.kind) evidence=$($chatContract.evidence.Count) confidence=$($chatContract.confidence)"
+Expect ($chatContract.scope.kind -eq "contract") "chat echoes the contract scope"
+Expect ($chatContract.evidence.Count -eq 0) "an unknown API contract scope matches nothing"
+Expect ($chatContract.confidence -eq "insufficient") "an unknown API contract scope is reported as insufficient evidence"
+
+$badScopeStatus = Invoke-ApiExpectError -Method Post -Path "/repositories/$($repo.id)/chat" -Body @{ question = "Escape scope?"; scope = @{ kind = "file"; file_path = "../escape" } } -Token $token
+Expect ($badScopeStatus -eq 400) "a traversal scope is rejected with 400"
+$badContractStatus = Invoke-ApiExpectError -Method Post -Path "/repositories/$($repo.id)/chat" -Body @{ question = "Contract?"; scope = @{ kind = "contract"; method = "GET" } } -Token $token
+Expect ($badContractStatus -eq 400) "a contract scope without a route is rejected with 400"
+
+Write-Host "25. monorepo path scope, SBOM, licences, pattern scan and imported advisories"
+$monoDir = Join-Path ([System.IO.Path]::GetTempPath()) ("lk-smoke-mono-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+$monoRoot = Join-Path $monoDir "mono-main"
+$webDir = Join-Path $monoRoot "packages\web"
+$webSrc = Join-Path $webDir "src"
+$apiDir = Join-Path $monoRoot "packages\api\src"
+New-Item -ItemType Directory -Force -Path $webSrc | Out-Null
+New-Item -ItemType Directory -Force -Path $apiDir | Out-Null
+Set-Content -LiteralPath (Join-Path $monoRoot "README.md") -Value "# Mono smoke snapshot"
+Set-Content -LiteralPath (Join-Path $apiDir "index.ts") -Value "export const api = 1;"
+$fakeCredential = "9fK2mQ7xL4pR8sT1vW6yZ3"
+$mainTs = @(
+  'export function handle(input: string) {',
+  "  const password = `"$fakeCredential`";",
+  '  eval(input);',
+  '  return password.length;',
+  '}'
+) -join "`n"
+Set-Content -LiteralPath (Join-Path $webSrc "main.ts") -Value $mainTs
+$lock = @(
+  '{',
+  '  "name": "web",',
+  '  "lockfileVersion": 3,',
+  '  "packages": {',
+  '    "": { "name": "web" },',
+  '    "node_modules/left-pad": { "version": "1.3.0", "license": "MIT" },',
+  '    "node_modules/gpl-only": { "version": "2.0.0", "license": "GPL-3.0-only" },',
+  '    "node_modules/unknown-pkg": { "version": "0.1.0" }',
+  '  }',
+  '}'
+) -join "`n"
+Set-Content -LiteralPath (Join-Path $webDir "package-lock.json") -Value $lock
+$monoArchive = Join-Path $monoDir "mono.zip"
+Compress-Archive -Path $monoRoot -DestinationPath $monoArchive -Force
+$monoUpload = Send-File -Path "/repositories/archive" -Fields @{ workspace_id = $ws.id; name = "Smoke Mono"; path_scope = "packages/web" } -Field "archive" -FilePath $monoArchive -Token $token
+Expect ($monoUpload.Status -eq 201) "scoped archive upload is accepted"
+$monoJson = $monoUpload.Body | ConvertFrom-Json
+$monoID = $monoJson.repository.id
+Write-Host "   repo=$monoID scope=$($monoJson.repository.path_scope) files=$($monoJson.archive.file_count)"
+Expect ($monoJson.repository.path_scope -eq "packages/web") "uploaded repository stores its path scope"
+Expect ($monoJson.repository.full_name -like "*:: packages/web") "scoped repository full name shows the logical scope"
+Expect ($monoJson.archive.file_count -ge 2) "archive stores the snapshot files for scoped indexing"
+$monoJobs = $null
+for ($i = 0; $i -lt 60; $i++) {
+  $monoJobs = Get-R "/repositories/$monoID/jobs" $token
+  if ($monoJobs.jobs.Count -gt 0 -and $monoJobs.jobs[0].status -in @("completed", "failed")) { break }
+  Start-Sleep -Milliseconds 500
+}
+Expect ($monoJobs.jobs[0].status -eq "completed") "scoped archive index completed"
+$monoTree = Get-R "/repositories/$monoID/tree?branch=archive" $token
+Write-Host "   scoped tree files=$($monoTree.count) processed=$($monoJobs.jobs[0].files_processed)"
+Expect ($monoTree.count -eq 2) "only files under the path scope are indexed"
+$monoFile = Get-R "/repositories/$monoID/file?path=src/main.ts&branch=archive" $token
+Expect ($monoFile.file.path -eq "src/main.ts") "indexed paths are stored relative to the path scope"
+$outsideStatus = Invoke-ApiExpectError -Method Get -Path "/repositories/$monoID/file?path=packages/web/src/main.ts&branch=archive" -Body $null -Token $token
+Expect ($outsideStatus -eq 404) "prefixed archive paths are not indexed under the scoped repository"
+
+$monoLic = Get-R "/repositories/$monoID/licenses?branch=archive" $token
+Write-Host "   licences: deps=$($monoLic.dependency_count) unknown=$($monoLic.unknown_license) manifests=$($monoLic.manifest_files -join ',')"
+Expect ($monoLic.dependency_count -eq 3) "licence inventory parses the scoped lockfile"
+Expect ($monoLic.unknown_license -eq 1) "missing licence declaration is reported as UNKNOWN"
+$mitEntry = $monoLic.licenses | Where-Object { $_.license -eq "MIT" }
+$gplEntry = $monoLic.licenses | Where-Object { $_.license -eq "GPL-3.0-only" }
+$unknownEntry = $monoLic.licenses | Where-Object { $_.license -eq "UNKNOWN" }
+Expect ($mitEntry.count -eq 1 -and $gplEntry.count -eq 1 -and $unknownEntry.count -eq 1) "licence counts reflect only manifest declarations"
+Expect ($monoLic.manifest_files -contains "package-lock.json") "manifest file is listed in the inventory"
+
+$sbomRaw = Get-Raw "/repositories/$monoID/sbom?format=json&branch=archive" $token
+$sbom = $sbomRaw | ConvertFrom-Json
+Write-Host "   sbom json: format=$($sbom.bomFormat) spec=$($sbom.specVersion) components=$($sbom.components.Count)"
+Expect ($sbom.bomFormat -eq "CycloneDX" -and $sbom.specVersion -eq "1.5") "SBOM JSON is CycloneDX 1.5"
+Expect ($sbom.components.Count -eq 3) "SBOM JSON lists every parsed dependency"
+$sbomXml = Get-Raw "/repositories/$monoID/sbom?format=xml&branch=archive" $token
+Expect ($sbomXml -like '*<specVersion>1.5</specVersion>*') "SBOM XML declares CycloneDX 1.5"
+Expect ($sbomXml -like "*<bom*") "SBOM XML contains a bom element"
+$demoSbomStatus = Invoke-ApiExpectError -Method Get -Path "/repositories/$($repo.id)/sbom?format=json" -Body $null -Token $token
+Expect ($demoSbomStatus -eq 404) "SBOM returns 404 when no supported manifest is indexed"
+
+$monoRiskRaw = Get-Raw "/repositories/$monoID/risk?branch=archive" $token
+$monoRisk = $monoRiskRaw | ConvertFrom-Json
+Write-Host "   risk: method=$($monoRisk.method) findings=$($monoRisk.counts.total) files=$($monoRisk.files_scanned)"
+Expect ($monoRisk.method -eq "pattern-based scan + imported-advisory match") "risk report is labelled pattern-based"
+Expect ($monoRisk.notice -like "Pattern-based scan*") "risk report states it is not full SAST"
+Expect ($monoRisk.findings.Count -gt 0) "risk scan reports at least one finding"
+$dangerous = @($monoRisk.findings | Where-Object { $_.kind -eq "risk_dangerous_construct" })
+Expect ($dangerous.Count -ge 1) "risk scan detects dangerous constructs deterministically"
+Expect ($monoRiskRaw -notlike "*$fakeCredential*") "secret literals are redacted from risk findings"
+Expect ($monoRisk.limitations.Count -gt 0) "risk report states its limitations"
+$monoHealth = Get-R "/repositories/$monoID/health?branch=archive" $token
+$healthRiskKinds = @($monoHealth.findings | Where-Object { $_.kind -in @("risk_secret", "risk_dangerous_construct", "vulnerable_dependency") })
+Expect ($healthRiskKinds.Count -gt 0) "health report integrates deterministic risk findings"
+
+$advisoriesImport = Post "/workspaces/$($ws.id)/advisories/import" @{ advisories = @(@{ advisory_id = "SMOKE-ADV-1"; ecosystem = "npm"; package_name = "left-pad"; summary = "Smoke test advisory record"; severity = "high"; affected_versions = "<1.4.0"; fixed_version = "1.4.0" }) } $token
+Write-Host "   advisories imported=$($advisoriesImport.imported)"
+Expect ($advisoriesImport.imported -eq 1) "operator advisory import stores the record"
+$advisoryList = Get-R "/workspaces/$($ws.id)/advisories" $token
+Expect ($advisoryList.count -ge 1) "advisory list returns imported records"
+$importedAdv = $advisoryList.advisories | Where-Object { $_.advisory_id -eq "SMOKE-ADV-1" }
+Expect ($null -ne $importedAdv -and [bool]$importedAdv.imported_at) "imported advisory keeps its import timestamp"
+$advisoryExport = Get-Raw "/workspaces/$($ws.id)/advisories/export" $token
+Expect ($advisoryExport -like "*SMOKE-ADV-1*") "advisory export includes the imported record"
+$monoRisk2 = Get-R "/repositories/$monoID/risk?branch=archive" $token
+$advMatches = @($monoRisk2.findings | Where-Object { $_.kind -eq "vulnerable_dependency" })
+Write-Host "   advisory matches=$($monoRisk2.advisory_matches) vulnerable_dependency_findings=$($advMatches.Count)"
+Expect ($monoRisk2.advisory_matches -ge 1) "imported advisories are matched against parsed lockfiles"
+Expect ($advMatches.Count -ge 1) "matched advisory becomes a finding with provenance"
+Expect ($advMatches[0].description -like "*not a live registry query*") "advisory finding states it is not a live registry query"
+
+$policy = Post "/repositories/$monoID/policies" @{ name = "Smoke licence policy"; description = "Licence allow/deny smoke test"; config = @{ fail_on = "none"; min_health = 0; max_cycles = -1; max_findings = @{}; max_module_fanout = 0; forbidden_dependencies = @(); require_doc_current = $false; min_bus_factor = 0; ignore_paths = @(); license_allow = @("MIT"); license_deny = @("GPL-*") } } $token
+$runResp = Post "/repositories/$monoID/policies/$($policy.policy.id)/run?branch=archive" @{} $token
+$violations = @($runResp.run.result.violations)
+$denied = @($violations | Where-Object { $_.code -eq "license_denied" })
+$notAllowed = @($violations | Where-Object { $_.code -eq "license_not_allowed" })
+Write-Host "   licence policy violations: denied=$($denied.Count) not_allowed=$($notAllowed.Count)"
+Expect ($denied.Count -eq 1) "licence deny pattern produces license_denied"
+Expect ($notAllowed.Count -eq 1) "licence allow list flags UNKNOWN as license_not_allowed"
+$badPolicyStatus = Invoke-ApiExpectError -Method Post -Path "/repositories/$monoID/policies" -Body @{ name = "Bad licence patterns"; config = @{ license_deny = @(("A" * 101)) } } -Token $token
+Expect ($badPolicyStatus -eq 400) "overlong licence pattern is rejected"
+
+$badMoveStatus = Invoke-ApiExpectError -Method Post -Path "/repositories/$monoID/scope" -Body @{ path_scope = "../escape" } -Token $token
+Expect ($badMoveStatus -eq 400) "scope update rejects traversal with 400"
+$move = Post "/repositories/$monoID/scope" @{ path_scope = "packages/api" } $token
+Write-Host "   rescope: scope=$($move.repository.path_scope) job=$($move.job.status)"
+Expect ($move.repository.path_scope -eq "packages/api") "scope update stores the new prefix"
+Expect ($move.repository.status -eq "pending") "scope update queues a fresh index"
+$moveJob = $null
+for ($i = 0; $i -lt 60; $i++) {
+  $moveJob = Get-R "/jobs/$($move.job.id)" $token
+  if ($moveJob.status -in @("completed", "failed")) { break }
+  Start-Sleep -Milliseconds 500
+}
+Expect ($moveJob.status -eq "completed") "re-scoped index completed"
+$movedTree = Get-R "/repositories/$monoID/tree?branch=archive" $token
+Expect ($movedTree.count -eq 1) "re-scoped repository indexes only files under the new prefix"
+$movedFile = Get-R "/repositories/$monoID/file?path=src/index.ts&branch=archive" $token
+Expect ($movedFile.file.path -eq "src/index.ts") "re-scoped paths are relative to the new prefix"
+$staleStatus = Invoke-ApiExpectError -Method Get -Path "/repositories/$monoID/file?path=src/main.ts&branch=archive" -Body $null -Token $token
+Expect ($staleStatus -eq 404) "stale paths outside the new scope are pruned"
+
+Delete-R "/repositories/$monoID" $token | Out-Null
+Remove-Item -LiteralPath $monoDir -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host "26. cleanup"
 $deleted = Delete-R "/repositories/$($repo.id)" $token
 Expect ($deleted.status -eq "deleted") "smoke repository was deleted"
 $stillThere = $false

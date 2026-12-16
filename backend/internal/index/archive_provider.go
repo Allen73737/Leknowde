@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/leknowde/platform/backend/internal/gitprov"
 	"github.com/leknowde/platform/backend/internal/models"
@@ -73,7 +74,7 @@ func (p *archiveProvider) ListBranches(ctx context.Context, token, owner, name s
 	}}, nil
 }
 
-func (p *archiveProvider) ListTree(ctx context.Context, token, owner, name, branch string, maxFiles int) ([]gitprov.FileEntry, error) {
+func (p *archiveProvider) ListTree(ctx context.Context, token, owner, name, branch, prefix string, maxFiles int) ([]gitprov.FileEntry, error) {
 	entries, err := p.store.ListArchiveEntries(ctx, p.repo.ID)
 	if err != nil {
 		return nil, err
@@ -81,8 +82,12 @@ func (p *archiveProvider) ListTree(ctx context.Context, token, owner, name, bran
 	if len(entries) == 0 {
 		return nil, fmt.Errorf("this local repository has no uploaded snapshot; upload an archive before indexing")
 	}
+	prefix = strings.Trim(strings.ReplaceAll(strings.TrimSpace(prefix), "\\", "/"), "/")
 	out := make([]gitprov.FileEntry, 0, len(entries))
 	for _, e := range entries {
+		if prefix != "" && !strings.HasPrefix(e.Path, prefix+"/") {
+			continue
+		}
 		if maxFiles > 0 && len(out) >= maxFiles {
 			break
 		}

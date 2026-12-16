@@ -18,6 +18,7 @@ import { RepoNav } from "@/components/repo/repo-nav";
 import { StatusBadge } from "@/components/repo/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/components/ui/toast";
 import { apiClient, apiPost } from "@/lib/client-api";
@@ -45,6 +46,10 @@ export function RepoHeader({
   const [job, setJob] = useState<Job | undefined>(latestJob);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [scopeValue, setScopeValue] = useState(repository.path_scope ?? "");
+  const [scopeBusy, setScopeBusy] = useState(false);
+  const [scopeError, setScopeError] = useState("");
   const [clock, setClock] = useState(() => Date.now());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -92,6 +97,36 @@ export function RepoHeader({
       if (timer.current) clearTimeout(timer.current);
     };
   }, [active, job, router]);
+
+  useEffect(() => {
+    setScopeValue(repository.path_scope ?? "");
+  }, [repository.path_scope]);
+
+  async function saveScope(event: React.FormEvent) {
+    event.preventDefault();
+    setScopeError("");
+    setScopeBusy(true);
+    try {
+      const result = await apiPost<{ repository: Repository; job: Job; note: string }>(
+        `/repositories/${repository.id}/scope`,
+        { path_scope: scopeValue.trim() },
+      );
+      setJob(result.job);
+      setScopeOpen(false);
+      toast.push({
+        tone: "neutral",
+        title: "Path scope saved",
+        description: result.note,
+      });
+      router.refresh();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Could not update the path scope.";
+      setScopeError(message);
+      toast.push({ tone: "danger", title: "Scope not updated", description: message });
+    } finally {
+      setScopeBusy(false);
+    }
+  }
 
   async function reindex() {
     setBusy(true);
@@ -170,6 +205,11 @@ export function RepoHeader({
                 <span className="text-faint" aria-hidden="true">
                   /
                 </span>
+                {repository.path_scope ? (
+                  <span className="inline-flex items-center gap-1 rounded-[4px] border border-line bg-shell px-2 py-1 font-mono text-[0.75rem] leading-none text-muted">
+                    scope: {repository.path_scope}
+                  </span>
+                ) : null}
                 <span className="font-mono text-[0.75rem] text-faint">
                   {repository.provider}
                   {repository.parser_mode ? ` · ${repository.parser_mode}` : ""}
@@ -199,6 +239,15 @@ export function RepoHeader({
           <Button
             type="button"
             size="sm"
+            variant="outline"
+            onClick={() => setScopeOpen((open) => !open)}
+            aria-expanded={scopeOpen}
+          >
+            Path scope
+          </Button>
+          <Button
+            type="button"
+            size="sm"
             variant="secondary"
             onClick={reindex}
             loading={busy}
@@ -209,6 +258,49 @@ export function RepoHeader({
           </Button>
         </div>
       </div>
+
+      {scopeOpen ? (
+        <form onSubmit={saveScope} className="rounded-card border border-line bg-surface px-4 py-3 shadow-card">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
+            <Field
+              label="Indexed path scope"
+              htmlFor="repo-path-scope"
+              className="flex-1"
+              hint="Repository-relative subdirectory to index, for example packages/web. Empty indexes the repository root. Changing it queues a fresh index; until that finishes the previous index still answers queries."
+            >
+              <Input
+                id="repo-path-scope"
+                value={scopeValue}
+                onChange={(event) => setScopeValue(event.target.value)}
+                placeholder="packages/web"
+                className="h-10 font-mono text-[0.8125rem]"
+              />
+            </Field>
+            <div className="flex items-center gap-2">
+              <Button type="submit" size="sm" loading={scopeBusy} disabled={active || scopeBusy}>
+                Save and re-index
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setScopeOpen(false);
+                  setScopeError("");
+                  setScopeValue(repository.path_scope ?? "");
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+          {scopeError ? (
+            <p role="alert" className="mt-2 text-[0.8125rem] leading-relaxed text-danger">
+              {scopeError}
+            </p>
+          ) : null}
+        </form>
+      ) : null}
 
       <AnimatePresence initial={false}>
         {visibleJob || error ? (

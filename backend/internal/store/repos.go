@@ -107,17 +107,35 @@ type NewRepository struct {
 	IntegrationID string
 	Private       bool
 	IsDemo        bool
+	PathScope     string
+}
+
+// LogicalFullName is the unique display name for a logical project. A repository
+// indexed at its root keeps the familiar owner/name; a monorepo subdirectory is
+// suffixed with its scope so several logical projects can coexist in one
+// workspace without changing the provider repository name used for API calls.
+func LogicalFullName(owner, name, scope string) string {
+	full := owner + "/" + name
+	if owner == "" {
+		full = name
+	}
+	if scope == "" {
+		return full
+	}
+	return full + " :: " + scope
 }
 
 func (s *Store) CreateRepository(ctx context.Context, in NewRepository) (models.Repository, error) {
 	now := platform.Now()
 	id := NewID()
-	fullName := in.Owner + "/" + in.Name
-	if in.Owner == "" {
-		fullName = in.Name
+	scope, err := NormalizePathScope(in.PathScope)
+	if err != nil {
+		return models.Repository{}, err
 	}
+	in.PathScope = scope
+	fullName := LogicalFullName(in.Owner, in.Name, scope)
 	var existing string
-	err := s.DB.QueryRowContext(ctx, `SELECT id FROM repositories WHERE workspace_id = ? AND full_name = ? AND deleted_at IS NULL`, in.WorkspaceID, fullName).Scan(&existing)
+	err = s.DB.QueryRowContext(ctx, `SELECT id FROM repositories WHERE workspace_id = ? AND full_name = ? AND deleted_at IS NULL`, in.WorkspaceID, fullName).Scan(&existing)
 	if err == nil {
 		return s.GetRepository(ctx, existing)
 	}
@@ -147,9 +165,9 @@ func (s *Store) CreateRepository(ctx context.Context, in NewRepository) (models.
 			visibility = "public"
 		}
 	}
-	if _, err := s.DB.ExecContext(ctx, `INSERT INTO repositories (id, workspace_id, connection_id, provider, owner, name, full_name, description, language, visibility, html_url, default_branch, status, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		id, in.WorkspaceID, connID, in.Provider, in.Owner, in.Name, fullName, in.Description, in.Language, visibility, in.HTMLURL, in.DefaultBranch, "pending", now, now); err != nil {
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO repositories (id, workspace_id, connection_id, provider, owner, name, full_name, description, language, visibility, html_url, default_branch, status, path_scope, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		id, in.WorkspaceID, connID, in.Provider, in.Owner, in.Name, fullName, in.Description, in.Language, visibility, in.HTMLURL, in.DefaultBranch, "pending", scope, now, now); err != nil {
 		return models.Repository{}, err
 	}
 	if _, err := s.DB.ExecContext(ctx, `INSERT INTO repository_branches (id, repository_id, name, is_default, created_at) VALUES (?,?,?,?,?)
@@ -167,7 +185,7 @@ func boolInt(b bool) int {
 }
 
 const repoSelect = `SELECT r.id, r.workspace_id, r.provider, r.owner, r.name, r.full_name, r.description, r.language, r.visibility,
-	r.html_url, r.default_branch, r.status, r.parser_mode, COALESCE(r.last_indexed_at,''), COALESCE(r.last_indexed_commit,''), r.created_at, r.updated_at,
+	r.html_url, r.default_branch, r.status, r.parser_mode, r.path_scope, COALESCE(r.last_indexed_at,''), COALESCE(r.last_indexed_commit,''), r.created_at, r.updated_at,
 	(SELECT COUNT(1) FROM repository_files f WHERE f.repository_id = r.id AND f.is_binary = 0),
 	(SELECT COUNT(1) FROM code_symbols c WHERE c.repository_id = r.id)`
 
@@ -177,7 +195,7 @@ func scanRepository(row interface {
 	var r models.Repository
 	var lastAt, lastSHA sql.NullString
 	err := row.Scan(&r.ID, &r.WorkspaceID, &r.Provider, &r.Owner, &r.Name, &r.FullName, &r.Description, &r.Language, &r.Visibility,
-		&r.HTMLURL, &r.DefaultBranch, &r.Status, &r.ParserMode, &lastAt, &lastSHA, &r.CreatedAt, &r.UpdatedAt, &r.FileCount, &r.SymbolCount)
+		&r.HTMLURL, &r.DefaultBranch, &r.Status, &r.ParserMode, &r.PathScope, &lastAt, &lastSHA, &r.CreatedAt, &r.UpdatedAt, &r.FileCount, &r.SymbolCount)
 	if platform.IsNoRows(err) {
 		return r, ErrNotFound
 	}

@@ -2,13 +2,19 @@ import Link from "next/link";
 import { AlertTriangle, ArrowRight, GitBranch, Network, Repeat2, Workflow } from "lucide-react";
 
 import { ApiErrorNote, NotIndexedNotice } from "@/components/app/error-note";
+import { SupplyChainConsole } from "@/components/repo/supply-chain-console";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, MetricBand, SectionHeading } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { getRepositoryBundle } from "@/lib/app-data";
 import { formatNumber } from "@/lib/format";
 import { safeGet } from "@/lib/server-api";
-import type { DependenciesResponse } from "@/lib/types";
+import type {
+  AdvisoriesResponse,
+  DependenciesResponse,
+  LicensesResponse,
+  RiskResponse,
+} from "@/lib/types";
 
 export const metadata = { title: "Dependencies" };
 
@@ -33,6 +39,13 @@ export default async function DependenciesPage({ params }: { params: Promise<{ i
       />
     );
   }
+
+  const repository = bundle.data.repository;
+  const [licensesResult, riskResult, advisoriesResult] = await Promise.all([
+    safeGet<LicensesResponse>(`/repositories/${id}/licenses`),
+    safeGet<RiskResponse>(`/repositories/${id}/risk`),
+    safeGet<AdvisoriesResponse>(`/workspaces/${encodeURIComponent(repository.workspace_id)}/advisories`),
+  ]);
 
   const { summary, modules, unused_imports } = result.data;
   const cycles = result.data.cycles ?? [];
@@ -238,6 +251,22 @@ export default async function DependenciesPage({ params }: { params: Promise<{ i
           </Card>
         </div>
       </div>
+
+      <SectionHeading
+        eyebrow="Supply chain"
+        title="SBOM, licences and pattern scan"
+        description="Deterministic outputs derived from the indexed snapshot. Lockfile licences, a CycloneDX SBOM, a pattern-based risk scan and operator-imported advisory records are kept separate from the probabilistic assistant."
+      />
+      <SupplyChainConsole
+        repositoryID={id}
+        repositoryName={repository.full_name}
+        branch={repository.default_branch}
+        pathScope={repository.path_scope ?? ""}
+        workspaceID={repository.workspace_id}
+        initialLicenses={licensesResult.data}
+        initialRisk={riskResult.data}
+        initialAdvisories={advisoriesResult.data}
+      />
     </div>
   );
 }

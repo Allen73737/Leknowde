@@ -40,6 +40,7 @@ export default async function AssistantPage({
       <Assistant
         repositoryID={id}
         repositoryName={bundle.data.repository.full_name}
+        repositoryScope={bundle.data.repository.path_scope || ""}
         suggestions={suggestions}
         initialQuestion={initialQuestion}
       />

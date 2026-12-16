@@ -68,7 +68,7 @@ type Provider interface {
 	ListRepositories(ctx context.Context, token string) ([]Repo, error)
 	GetRepository(ctx context.Context, token, owner, name string) (Repo, error)
 	ListBranches(ctx context.Context, token, owner, name string) ([]models.Branch, error)
-	ListTree(ctx context.Context, token, owner, name, branch string, maxFiles int) ([]FileEntry, error)
+	ListTree(ctx context.Context, token, owner, name, branch, prefix string, maxFiles int) ([]FileEntry, error)
 	GetFile(ctx context.Context, token, owner, name, path, ref string, maxBytes int64) (string, error)
 	ListCommits(ctx context.Context, token, owner, name, branch string, limit int) ([]models.Commit, error)
 	ListPullRequests(ctx context.Context, token, owner, name string, state string) ([]PullRequest, error)

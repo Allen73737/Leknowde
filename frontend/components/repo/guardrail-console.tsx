@@ -112,6 +112,8 @@ interface FormState {
   requireDoc: boolean;
   budgets: Record<SeverityKey, string>;
   ignoreText: string;
+  licenseAllowText: string;
+  licenseDenyText: string;
   deps: ForbiddenDependency[];
 }
 
@@ -128,6 +130,8 @@ function blankForm(): FormState {
     requireDoc: false,
     budgets: { critical: "", high: "", medium: "", low: "", info: "" },
     ignoreText: "",
+    licenseAllowText: "",
+    licenseDenyText: "",
     deps: [],
   };
 }
@@ -151,6 +155,8 @@ function formFromPolicy(policy: RepositoryPolicy): FormState {
       info: String(config.max_findings?.info ?? ""),
     },
     ignoreText: (config.ignore_paths ?? []).join("\n"),
+    licenseAllowText: (config.license_allow ?? []).join("\n"),
+    licenseDenyText: (config.license_deny ?? []).join("\n"),
     deps: (config.forbidden_dependencies ?? []).map((dep) => ({ ...dep })),
   };
 }
@@ -289,6 +295,21 @@ function configFromForm(form: FormState): { config?: PolicyConfig; error?: strin
     .filter(Boolean);
   if (ignorePaths.length > 50) return { error: "At most 50 ignored paths can be declared." };
 
+  const licenseAllow = form.licenseAllowText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const licenseDeny = form.licenseDenyText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (licenseAllow.length > 40 || licenseDeny.length > 40) {
+    return { error: "At most 40 licence patterns can be declared in each list." };
+  }
+  if ([...licenseAllow, ...licenseDeny].some((pattern) => pattern.length > 100)) {
+    return { error: "Licence patterns are limited to 100 characters." };
+  }
+
   return {
     config: {
       fail_on: form.failOn,
@@ -300,6 +321,8 @@ function configFromForm(form: FormState): { config?: PolicyConfig; error?: strin
       require_doc_current: form.requireDoc,
       min_bus_factor: minBusFactor.value,
       ignore_paths: ignorePaths,
+      license_allow: licenseAllow,
+      license_deny: licenseDeny,
     },
   };
 }
@@ -1123,6 +1146,48 @@ export function GuardrailConsole({
                       className="min-h-[88px] font-mono text-[0.8125rem]"
                     />
                   </Field>
+                </section>
+
+                <section className="border-t border-line pt-4">
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert className="h-4 w-4 text-faint" aria-hidden="true" />
+                    <h3 className="font-display text-[1rem] font-semibold tracking-[-0.01em] text-ink">
+                      Licence policy
+                    </h3>
+                  </div>
+                  <p className="mt-1 max-w-3xl text-[0.8125rem] leading-relaxed text-muted">
+                    Checked deterministically against licence declarations found in indexed lockfiles and
+                    manifests. UNKNOWN means the manifest did not state a licence and is never guessed.
+                    Patterns are case-insensitive and support a trailing * wildcard (for example GPL-*).
+                  </p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <Field
+                      label="Denied licence patterns"
+                      htmlFor="license-deny"
+                      hint="One pattern per line. Any matching dependency produces a high-severity license_denied violation."
+                    >
+                      <Textarea
+                        id="license-deny"
+                        value={form.licenseDenyText}
+                        onChange={(event) => patch({ licenseDenyText: event.target.value })}
+                        placeholder={"GPL-*\nAGPL-*"}
+                        className="min-h-[80px] font-mono text-[0.8125rem]"
+                      />
+                    </Field>
+                    <Field
+                      label="Allowed licence patterns"
+                      htmlFor="license-allow"
+                      hint="Optional allowlist. A licence not matching any pattern produces a license_not_allowed violation."
+                    >
+                      <Textarea
+                        id="license-allow"
+                        value={form.licenseAllowText}
+                        onChange={(event) => patch({ licenseAllowText: event.target.value })}
+                        placeholder={"MIT\nApache-2.0\nBSD-*"}
+                        className="min-h-[80px] font-mono text-[0.8125rem]"
+                      />
+                    </Field>
+                  </div>
                 </section>
 
                 {error ? (

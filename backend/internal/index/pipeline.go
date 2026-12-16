@@ -160,14 +160,44 @@ func (p *Pipeline) Run(ctx context.Context, job models.Job) error {
 		p.store.AppendJobLog(ctx, job.ID, "Commit history unavailable: "+err.Error())
 	}
 
+	// Monorepo path scoping: the provider filters to the configured
+	// subdirectory before applying the file-count cap, and stored paths are
+	// relative to that logical project root, so modules, imports, ownership and
+	// policies all operate on the scoped tree.
+	scope := strings.TrimSuffix(strings.ReplaceAll(strings.TrimSpace(repo.PathScope), "\\", "/"), "/")
 	p.step(ctx, &job, "Listing repository tree", 12)
-	entries, err := provider.ListTree(ctx, token, repo.Owner, repo.Name, job.Branch, p.cfg.MaxFilesPerRepo)
+	entries, err := provider.ListTree(ctx, token, repo.Owner, repo.Name, job.Branch, scope, p.cfg.MaxFilesPerRepo)
 	if err != nil {
 		return fmt.Errorf("list tree: %w", err)
 	}
-	job.FilesTotal = len(entries)
-	p.store.UpdateJobProgress(ctx, job.ID, "Filtering files", 15, 0, len(entries), 0)
-	p.store.AppendJobLog(ctx, job.ID, fmt.Sprintf("%d candidate files after filtering", len(entries)))
+	type scopedEntry struct {
+		fullPath string
+		relPath  string
+		sha      string
+		size     int
+	}
+	scoped := make([]scopedEntry, 0, len(entries))
+	scopePrefix := ""
+	if scope != "" {
+		scopePrefix = scope + "/"
+	}
+	for _, entry := range entries {
+		full := strings.TrimPrefix(strings.ReplaceAll(entry.Path, "\\", "/"), "/")
+		rel := full
+		if scopePrefix != "" {
+			if !strings.HasPrefix(full, scopePrefix) {
+				continue
+			}
+			rel = strings.TrimPrefix(full, scopePrefix)
+		}
+		if rel == "" {
+			continue
+		}
+		scoped = append(scoped, scopedEntry{fullPath: full, relPath: rel, sha: entry.SHA, size: entry.Size})
+	}
+	job.FilesTotal = len(scoped)
+	p.store.UpdateJobProgress(ctx, job.ID, "Filtering files", 15, 0, len(scoped), 0)
+	p.store.AppendJobLog(ctx, job.ID, fmt.Sprintf("%d candidate files after scoping/filtering (path scope: %s)", len(scoped), firstNonEmptyString(scope, "repository root")))
 
 	type fetchedFile struct {
 		path     string
@@ -178,27 +208,27 @@ func (p *Pipeline) Run(ctx context.Context, job models.Job) error {
 		fileID   string
 		changed  bool
 	}
-	fetched := make([]fetchedFile, 0, len(entries))
+	fetched := make([]fetchedFile, 0, len(scoped))
 	seenPaths := map[string]bool{}
 
-	for i, entry := range entries {
+	for i, entry := range scoped {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		lang := gitprov.DetectLanguage(entry.Path)
-		fileID, changed := p.store.FileChanged(ctx, repo.ID, job.Branch, entry.Path, entry.SHA)
+		lang := gitprov.DetectLanguage(entry.relPath)
+		fileID, changed := p.store.FileChanged(ctx, repo.ID, job.Branch, entry.relPath, entry.sha)
 		_ = fileID
 		if !changed {
-			seenPaths[entry.Path] = true
+			seenPaths[entry.relPath] = true
 			continue
 		}
-		if entry.Size > int(p.cfg.MaxFileBytes) && entry.Size > 0 {
-			p.store.AppendJobLog(ctx, job.ID, "Skipped (too large): "+entry.Path)
+		if entry.size > int(p.cfg.MaxFileBytes) && entry.size > 0 {
+			p.store.AppendJobLog(ctx, job.ID, "Skipped (too large): "+entry.relPath)
 			continue
 		}
-		content, err := provider.GetFile(ctx, token, repo.Owner, repo.Name, entry.Path, job.Branch, p.cfg.MaxFileBytes)
+		content, err := provider.GetFile(ctx, token, repo.Owner, repo.Name, entry.fullPath, job.Branch, p.cfg.MaxFileBytes)
 		if err != nil {
-			p.store.AppendJobLog(ctx, job.ID, "Skipped (fetch error): "+entry.Path+" — "+err.Error())
+			p.store.AppendJobLog(ctx, job.ID, "Skipped (fetch error): "+entry.relPath+" — "+err.Error())
 			continue
 		}
 		if isBinaryContent(content) {
@@ -206,17 +236,17 @@ func (p *Pipeline) Run(ctx context.Context, job models.Job) error {
 		}
 		lineCount := strings.Count(content, "\n") + 1
 		id, err := p.store.UpsertFile(ctx, repo.ID, job.Branch, store.FileInput{
-			Path: entry.Path, BlobSHA: entry.SHA, Size: len(content), Language: lang,
+			Path: entry.relPath, BlobSHA: entry.sha, Size: len(content), Language: lang,
 			IsBinary: false, Content: content, LineCount: lineCount,
 		})
 		if err != nil {
-			return fmt.Errorf("store file %s: %w", entry.Path, err)
+			return fmt.Errorf("store file %s: %w", entry.relPath, err)
 		}
-		fetched = append(fetched, fetchedFile{path: entry.Path, sha: entry.SHA, language: lang, content: content, lines: lineCount, fileID: id, changed: true})
-		seenPaths[entry.Path] = true
+		fetched = append(fetched, fetchedFile{path: entry.relPath, sha: entry.sha, language: lang, content: content, lines: lineCount, fileID: id, changed: true})
+		seenPaths[entry.relPath] = true
 		if i%25 == 0 {
-			progress := 15 + int(float64(i)/float64(max(len(entries), 1))*25)
-			p.store.UpdateJobProgress(ctx, job.ID, "Downloading source", progress, i, len(entries), 0)
+			progress := 15 + int(float64(i)/float64(max(len(scoped), 1))*25)
+			p.store.UpdateJobProgress(ctx, job.ID, "Downloading source", progress, i, len(scoped), 0)
 		}
 	}
 	// Remove files that disappeared from the branch.
@@ -327,17 +357,68 @@ func (p *Pipeline) Run(ctx context.Context, job models.Job) error {
 		p.store.AppendJobLog(ctx, job.ID, "Architecture snapshot captured.")
 	}
 
-	// Embeddings.
+	// Embeddings. Prefer neural vectors from the configured AI service when it
+	// reports a neural mode; otherwise store the local deterministic hashed
+	// vectors so retrieval never compares vectors from mismatched schemes.
 	p.step(ctx, &job, "Embedding source chunks", 88)
+	embeddingModel := "lexical-hash-v1"
+	neuralChunks := 0
 	for _, f := range fetched {
 		chunks := chunkContent(f.content, 60, 12)
 		_ = p.store.DeleteEmbeddingsForSource(ctx, repo.ID, "file", f.fileID)
+		if len(chunks) == 0 {
+			continue
+		}
+		vectors := make([][]float64, len(chunks))
+		chunkModel := "lexical-hash-v1"
+		useNeural := false
+		if p.ai != nil {
+			neuralVectors := make([][]float64, 0, len(chunks))
+			ok := true
+			for start := 0; start < len(chunks); start += 64 {
+				end := start + 64
+				if end > len(chunks) {
+					end = len(chunks)
+				}
+				embedCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+				resp, eerr := p.ai.Embed(embedCtx, chunks[start:end])
+				cancel()
+				if eerr != nil || len(resp.Vectors) != end-start {
+					ok = false
+					break
+				}
+				if !strings.EqualFold(resp.Mode, "neural") {
+					ok = false
+					break
+				}
+				chunkModel = resp.Model
+				neuralVectors = append(neuralVectors, resp.Vectors...)
+			}
+			if ok && len(neuralVectors) == len(chunks) {
+				useNeural = true
+				vectors = neuralVectors
+				embeddingModel = chunkModel
+			}
+		}
 		for idx, chunk := range chunks {
-			vec := retrieval.Embed(chunk)
-			if err := p.store.UpsertEmbedding(ctx, repo.ID, "file", f.fileID, f.path, idx, chunk, vec, "lexical-hash-v1"); err != nil {
+			vec := vectors[idx]
+			modelName := chunkModel
+			if !useNeural {
+				vec = retrieval.Embed(chunk)
+				modelName = "lexical-hash-v1"
+			}
+			if useNeural {
+				neuralChunks++
+			}
+			if err := p.store.UpsertEmbedding(ctx, repo.ID, "file", f.fileID, f.path, idx, chunk, vec, modelName); err != nil {
 				return fmt.Errorf("store embedding: %w", err)
 			}
 		}
+	}
+	if neuralChunks > 0 {
+		p.store.AppendJobLog(ctx, job.ID, fmt.Sprintf("Embeddings: neural vectors stored (%d chunks, model %s).", neuralChunks, embeddingModel))
+	} else {
+		p.store.AppendJobLog(ctx, job.ID, "Embeddings: deterministic lexical-hash vectors stored (no neural embedding provider active).")
 	}
 
 	// Health findings.
@@ -358,7 +439,7 @@ func (p *Pipeline) Run(ctx context.Context, job models.Job) error {
 	if err := p.store.SetRepositoryStatus(ctx, repo.ID, "ready", headSHA); err != nil {
 		return err
 	}
-	p.store.UpdateJobProgress(ctx, job.ID, "Completed", 100, len(fetched), len(entries), symbolCount)
+	p.store.UpdateJobProgress(ctx, job.ID, "Completed", 100, len(fetched), len(scoped), symbolCount)
 	p.store.AppendJobLog(ctx, job.ID, fmt.Sprintf("Indexed %d files, %d symbols, parser=%s", len(fetched), symbolCount, parserName))
 	_ = p.store.SetRepositoryParser(ctx, repo.ID, parserName)
 
@@ -549,6 +630,15 @@ func (p *Pipeline) buildGraph(ctx context.Context, repo models.Repository, branc
 		_ = p.store.UpsertEdge(ctx, repo.ID, "module:"+me.From, "module:"+me.To, "DEPENDS_ON", "", 0, 1, map[string]any{"files": me.Count})
 	}
 	return nil
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // ClearGraph and SetRepositoryParser are small helpers kept on the store.

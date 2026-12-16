@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/leknowde/platform/backend/internal/aiclient"
 	"github.com/leknowde/platform/backend/internal/analysis"
+	"github.com/leknowde/platform/backend/internal/answer"
 	"github.com/leknowde/platform/backend/internal/gitprov"
 	"github.com/leknowde/platform/backend/internal/models"
 	"github.com/leknowde/platform/backend/internal/retrieval"
@@ -537,9 +538,11 @@ func (s *Server) handleChat(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Question       string `json:"question" binding:"required"`
-		ConversationID string `json:"conversation_id"`
-		Task           string `json:"task"`
+		Question       string           `json:"question" binding:"required"`
+		ConversationID string           `json:"conversation_id"`
+		Task           string           `json:"task"`
+		Scope          chatScopeRequest `json:"scope"`
+		Budget         int              `json:"budget"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || len(strings.TrimSpace(req.Question)) < 2 {
 		fail(c, http.StatusBadRequest, "invalid_request", "Ask a question about this repository.")
@@ -561,8 +564,29 @@ func (s *Server) handleChat(c *gin.Context) {
 		return
 	}
 
-	// Retrieval always runs: evidence is useful even without an LLM.
-	found, err := retrieval.Search(ctx, s.store, repo.ID, repo.DefaultBranch, req.Question, 10)
+	branch := branchOrDefault(c, repo)
+	scope, scopeErr := s.resolveQueryScope(ctx, repo, branch, req.Scope)
+	if scopeErr != nil {
+		fail(c, http.StatusBadRequest, "invalid_scope", scopeErr.Error())
+		return
+	}
+	budget := req.Budget
+	if budget == 0 {
+		budget = 900
+	}
+	if budget < 100 {
+		budget = 100
+	}
+	if budget > 4000 {
+		budget = 4000
+	}
+
+	// Retrieval always runs, and is bounded by the requested scope and chunk
+	// budget. Hybrid ranking fuses lexical, vector (neural when configured) and
+	// symbol/path signals with reciprocal-rank fusion.
+	found, err := retrieval.SearchWithOptions(ctx, s.store, repo.ID, branch, req.Question, retrieval.Options{
+		Limit: 10, Scope: scope.Filter, Budget: budget, Embedder: s.embedder(),
+	})
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "retrieval_failed", "Could not retrieve source evidence.")
 		return
@@ -582,20 +606,58 @@ func (s *Server) handleChat(c *gin.Context) {
 	for _, e := range found.Evidence {
 		evidence = append(evidence, aiclient.EvidenceRef{FilePath: e.FilePath, StartLine: e.StartLine, EndLine: e.EndLine, Symbol: e.Symbol, Snippet: e.Snippet, Reason: e.Reason, Kind: e.Kind})
 	}
-	stats, _ := s.store.RepoStats(ctx, repo.ID, repo.DefaultBranch)
+	stats, _ := s.store.RepoStats(ctx, repo.ID, branch)
+
+	base := gin.H{
+		"conversation_id":  convID,
+		"evidence":         found.Evidence,
+		"symbols":          found.Symbols,
+		"files":            found.Files,
+		"strategy":         found.Strategy,
+		"fusion":           found.Fusion,
+		"candidates":       found.Candidates,
+		"budget":           found.Budget,
+		"embedding_mode":   found.EmbeddingMode,
+		"embedding_notice": found.EmbeddingNotice,
+		"vector_model":     found.VectorModel,
+		"scope":            gin.H{"kind": scope.Kind, "label": scope.Label, "notice": scope.Notice},
+		"what_i_read": gin.H{
+			"kind":                "retrieved indexed source chunks",
+			"scope":               scope.Label,
+			"files":               found.Files,
+			"candidate_chunks":    found.Budget.CandidateChunks,
+			"max_candidate_chunks": found.Budget.MaxCandidateChunks,
+			"evidence_supplied":   found.Budget.EvidenceSupplied,
+			"approx_tokens":       found.Budget.ApproxTokens,
+			"embedding_mode":      found.EmbeddingMode,
+			"candidate_limit_reached": found.Candidates >= budget,
+			"note":                "Approximate token counts use a character-based estimator, not a tokenizer.",
+		},
+	}
+	if scope.Notice != "" {
+		base["scope_notice"] = scope.Notice
+	}
+
+	// Deterministic fallback is always built first so a failed or ungrounded
+	// generated answer can be withheld without returning unverified prose.
+	fallback := answer.DeterministicSummary(req.Question, found)
+	if scope.Notice != "" {
+		fallback += "\n\n**Scope notice:** " + scope.Notice
+	}
+	fallbackContract := answer.Validate(answer.DeterministicSummary(req.Question, found), found.Evidence, "insufficient", len(found.Evidence) > 0)
+
 	resp, aiErr := s.ai.Chat(ctx, aiclient.ChatRequest{
 		Question: req.Question,
-		Repository: aiclient.RepoContext{ID: repo.ID, FullName: repo.FullName, Branch: repo.DefaultBranch, Language: repo.Language,
+		Repository: aiclient.RepoContext{ID: repo.ID, FullName: repo.FullName, Branch: branch, Language: repo.Language,
 			FileCount: stats.Files, SymbolCount: stats.Symbols, Languages: stats.Languages},
 		Evidence: evidence, History: history, Task: req.Task,
 	})
 
 	if aiErr != nil {
-		// No model is configured. Rather than returning an empty answer, assemble
-		// a deterministic, clearly-labelled summary from the retrieved evidence.
-		answer := deterministicAnswer(req.Question, found)
+		// No model is configured. Rather than returning an empty or invented
+		// answer, return the deterministic summary and state its limits.
 		assistant, addErr := s.store.AddMessage(ctx, models.Message{
-			Role: "assistant", Content: answer, Evidence: found.Evidence,
+			Role: "assistant", Content: fallback, Evidence: found.Evidence,
 			Model:       "deterministic-retrieval",
 			Uncertainty: "Assembled from retrieved source without a language model. It describes what matched, not a reasoned conclusion.",
 		}, convID)
@@ -603,20 +665,49 @@ func (s *Server) handleChat(c *gin.Context) {
 			s.log.Error("store deterministic message", "error", addErr)
 		}
 		s.store.TouchConversationTitle(ctx, convID, titleFromRequest(req.Question))
-		ok(c, gin.H{
-			"conversation_id": convID,
-			"message":         assistant,
-			"completed":       false,
-			"mode":            "retrieval",
-			"answer":          answer,
-			"notice":          "No AI provider is configured. This is a deterministic retrieval summary built from indexed source; configure GROQ_API_KEY, GEMINI_API_KEY or LITELLM_BASE_URL to enable reasoned answers.",
-			"detail":          aiErr.Error(),
-			"evidence":        found.Evidence,
-			"symbols":         found.Symbols,
-			"strategy":        found.Strategy,
-			"candidates":      found.Candidates,
-			"confidence":      "insufficient",
-		})
+		base["message"] = assistant
+		base["completed"] = false
+		base["mode"] = "retrieval"
+		base["answer"] = fallback
+		base["notice"] = "No AI provider is configured. This is a deterministic retrieval summary built from indexed source; configure GROQ_API_KEY, GEMINI_API_KEY or LITELLM_BASE_URL to enable reasoned answers."
+		base["detail"] = aiErr.Error()
+		base["confidence"] = "insufficient"
+		base["grounded"] = false
+		base["contract"] = fallbackContract
+		base["fallback_used"] = true
+		ok(c, base)
+		return
+	}
+
+	// Answer-quality contract: the generated answer is returned only when it
+	// cites retrieved files/symbols on every substantive claim unit.
+	contract := answer.Validate(resp.Answer, found.Evidence, resp.Confidence, resp.Grounded)
+	if !contract.Passed || strings.TrimSpace(resp.Answer) == "" {
+		content := fallback + "\n\n**Answer-quality contract:** " + contract.Notice
+		assistant, addErr := s.store.AddMessage(ctx, models.Message{
+			Role: "assistant", Content: content, Evidence: found.Evidence,
+			Model:       "deterministic-retrieval",
+			Uncertainty: "A generated answer was withheld by the answer-quality contract. " + contract.Notice,
+		}, convID)
+		if addErr != nil {
+			s.log.Error("store withheld assistant message", "error", addErr)
+		}
+		s.store.TouchConversationTitle(ctx, convID, titleFromRequest(req.Question))
+		base["message"] = assistant
+		base["completed"] = false
+		base["mode"] = "insufficient"
+		base["answer"] = content
+		base["confidence"] = "insufficient"
+		base["grounded"] = false
+		base["contract"] = contract
+		base["fallback_contract"] = fallbackContract
+		base["fallback_used"] = true
+		base["withheld_generated"] = true
+		base["model"] = resp.Model
+		base["provider"] = resp.Provider
+		base["tokens"] = gin.H{"in": resp.TokensIn, "out": resp.TokensOut}
+		base["notice"] = "The generated answer did not satisfy the citation contract, so it was withheld and replaced with a deterministic retrieval summary built from indexed source."
+		ok(c, base)
 		return
 	}
 
@@ -628,66 +719,19 @@ func (s *Server) handleChat(c *gin.Context) {
 		s.log.Error("store assistant message", "error", err)
 	}
 	s.store.TouchConversationTitle(ctx, convID, titleFromRequest(req.Question))
-	ok(c, gin.H{
-		"conversation_id": convID,
-		"message":         assistant,
-		"answer":          resp.Answer,
-		"completed":       true,
-		"mode":            "generated",
-		"evidence":        found.Evidence,
-		"symbols":         found.Symbols,
-		"strategy":        found.Strategy,
-		"candidates":      found.Candidates,
-		"confidence":      resp.Confidence,
-		"uncertainty":     resp.Uncertainty,
-		"model":           resp.Model,
-		"provider":        resp.Provider,
-		"tokens":          gin.H{"in": resp.TokensIn, "out": resp.TokensOut},
-		"grounded":        resp.Grounded,
-	})
-}
-
-// deterministicAnswer turns retrieval output into a readable summary without a
-// language model. Every sentence is a statement about matched source, never an
-// inference the system cannot support.
-func deterministicAnswer(question string, res retrieval.Result) string {
-	var b strings.Builder
-	b.WriteString("**Deterministic retrieval summary.** No language model is configured, so this is assembled directly from indexed source rather than generated.\n\n")
-	if len(res.Evidence) == 0 {
-		b.WriteString("No indexed chunk matched this question. Try naming a symbol, file or module, or re-index the branch if it changed recently.")
-		return b.String()
-	}
-	files := map[string]bool{}
-	for _, e := range res.Evidence {
-		files[e.FilePath] = true
-	}
-	fmt.Fprintf(&b, "Matched **%d source chunk(s)** across **%d file(s)** using %s retrieval.\n\n", len(res.Evidence), len(files), res.Strategy)
-	b.WriteString("**Strongest matches**\n\n")
-	limit := len(res.Evidence)
-	if limit > 6 {
-		limit = 6
-	}
-	for i := 0; i < limit; i++ {
-		e := res.Evidence[i]
-		symbol := ""
-		if e.Symbol != "" {
-			symbol = " · `" + e.Symbol + "`"
-		}
-		fmt.Fprintf(&b, "%d. `%s` lines %d–%d%s — %s\n", i+1, e.FilePath, e.StartLine, e.EndLine, symbol, e.Reason)
-	}
-	if len(res.Symbols) > 0 {
-		b.WriteString("\n**Symbols in scope**\n\n")
-		symLimit := len(res.Symbols)
-		if symLimit > 8 {
-			symLimit = 8
-		}
-		for i := 0; i < symLimit; i++ {
-			sy := res.Symbols[i]
-			fmt.Fprintf(&b, "- `%s` (%s) in `%s` line %d\n", sy.Name, sy.Kind, sy.FilePath, sy.StartLine)
-		}
-	}
-	b.WriteString("\nOpen the evidence panel to read the exact lines. A reasoned answer requires a configured model.")
-	return b.String()
+	base["message"] = assistant
+	base["answer"] = resp.Answer
+	base["completed"] = true
+	base["mode"] = "generated"
+	base["confidence"] = contract.Confidence
+	base["uncertainty"] = resp.Uncertainty
+	base["model"] = resp.Model
+	base["provider"] = resp.Provider
+	base["tokens"] = gin.H{"in": resp.TokensIn, "out": resp.TokensOut}
+	base["grounded"] = contract.Grounded
+	base["contract"] = contract
+	base["fallback_used"] = false
+	ok(c, base)
 }
 
 // ---------------------------------------------------------------------------

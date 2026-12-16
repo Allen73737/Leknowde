@@ -118,6 +118,40 @@ func decodePolicy(raw []byte) (check.Config, error) {
 		paths = append(paths, path)
 	}
 	cfg.IgnorePaths = paths
+
+	if len(cfg.LicenseAllow) > 40 || len(cfg.LicenseDeny) > 40 {
+		return cfg, errors.New("at most 40 licence patterns can be declared in an allow or deny list")
+	}
+	cleanLicenses := func(list []string) ([]string, error) {
+		out := make([]string, 0, len(list))
+		seen := map[string]bool{}
+		for _, item := range list {
+			item = strings.TrimSpace(item)
+			if item == "" {
+				continue
+			}
+			if len(item) > 100 {
+				return nil, errors.New("licence patterns are limited to 100 characters")
+			}
+			key := strings.ToLower(item)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, item)
+		}
+		return out, nil
+	}
+	allow, err := cleanLicenses(cfg.LicenseAllow)
+	if err != nil {
+		return cfg, err
+	}
+	deny, err := cleanLicenses(cfg.LicenseDeny)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.LicenseAllow = allow
+	cfg.LicenseDeny = deny
 	return cfg, nil
 }
 

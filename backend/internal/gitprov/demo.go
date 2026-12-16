@@ -88,13 +88,21 @@ func (d *Demo) ListBranches(ctx context.Context, token, owner, name string) ([]m
 	}, nil
 }
 
-func (d *Demo) ListTree(ctx context.Context, token, owner, name, branch string, maxFiles int) ([]FileEntry, error) {
-	entries, err := d.entries()
+func (d *Demo) ListTree(ctx context.Context, token, owner, name, branch, prefix string, maxFiles int) ([]FileEntry, error) {
+	all, err := d.entries()
 	if err != nil {
 		return nil, err
 	}
-	if len(entries) > maxFiles {
-		entries = entries[:maxFiles]
+	prefix = strings.Trim(strings.ReplaceAll(strings.TrimSpace(prefix), "\\", "/"), "/")
+	entries := make([]FileEntry, 0, len(all))
+	for _, e := range all {
+		if prefix != "" && !strings.HasPrefix(e.Path, prefix+"/") {
+			continue
+		}
+		entries = append(entries, e)
+		if maxFiles > 0 && len(entries) >= maxFiles {
+			break
+		}
 	}
 	return entries, nil
 }

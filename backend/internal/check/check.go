@@ -16,6 +16,7 @@ import (
 	"github.com/leknowde/platform/backend/internal/models"
 	"github.com/leknowde/platform/backend/internal/platform"
 	"github.com/leknowde/platform/backend/internal/store"
+	"github.com/leknowde/platform/backend/internal/supplychain"
 )
 
 type Config struct {
@@ -28,6 +29,8 @@ type Config struct {
 	RequireDocCurrent     bool                  `json:"require_doc_current"`
 	MinBusFactor          int                   `json:"min_bus_factor"`
 	IgnorePaths           []string              `json:"ignore_paths"`
+	LicenseAllow          []string              `json:"license_allow"`
+	LicenseDeny           []string              `json:"license_deny"`
 }
 
 type ForbiddenDependency struct {
@@ -50,6 +53,8 @@ type fileConfig struct {
 	RequireDocCurrent     *bool                 `json:"require_doc_current"`
 	MinBusFactor          *int                  `json:"min_bus_factor"`
 	IgnorePaths           []string              `json:"ignore_paths"`
+	LicenseAllow          []string              `json:"license_allow"`
+	LicenseDeny           []string              `json:"license_deny"`
 }
 
 // LoadConfig reads a JSON policy file. Missing fields inherit the safe
@@ -100,6 +105,12 @@ func ParseConfig(raw []byte) (Config, error) {
 	}
 	cfg.ForbiddenDependencies = fc.ForbiddenDependencies
 	cfg.IgnorePaths = fc.IgnorePaths
+	if fc.LicenseAllow != nil {
+		cfg.LicenseAllow = fc.LicenseAllow
+	}
+	if fc.LicenseDeny != nil {
+		cfg.LicenseDeny = fc.LicenseDeny
+	}
 	return cfg, nil
 }
 
@@ -283,6 +294,50 @@ func Evaluate(ctx context.Context, st *store.Store, repo models.Repository, bran
 		}
 	}
 
+	if len(cfg.LicenseAllow) > 0 || len(cfg.LicenseDeny) > 0 {
+		if textFiles, terr := st.ListTextFiles(ctx, repo.ID, branch); terr == nil {
+			manifests := []supplychain.Source{}
+			for _, f := range textFiles {
+				if supplychain.IsManifest(f.Path) {
+					manifests = append(manifests, supplychain.Source{Path: f.Path, Content: f.Content})
+				}
+			}
+			inventory := supplychain.BuildInventory(manifests)
+			byLicense := map[string][]string{}
+			for _, dep := range inventory.Dependencies {
+				byLicense[dep.License] = append(byLicense[dep.License], dep.Name+"@"+dep.Version)
+			}
+			licenses := make([]string, 0, len(byLicense))
+			for license := range byLicense {
+				licenses = append(licenses, license)
+			}
+			sort.Strings(licenses)
+			for _, license := range licenses {
+				if license == "UNKNOWN" && len(cfg.LicenseDeny) == 0 && len(cfg.LicenseAllow) == 0 {
+					continue
+				}
+				packages := byLicense[license]
+				sample := strings.Join(firstN(packages, 3), ", ")
+				if len(packages) > 3 {
+					sample += fmt.Sprintf(" and %d more", len(packages)-3)
+				}
+				if len(cfg.LicenseDeny) > 0 && licenseMatchesAny(license, cfg.LicenseDeny) {
+					result.Violations = append(result.Violations, Violation{
+						Code: "license_denied", Severity: "high", Rule: "license_deny",
+						Message: fmt.Sprintf("License %s is denied by policy (%d package(s): %s).", license, len(packages), sample),
+					})
+					continue
+				}
+				if len(cfg.LicenseAllow) > 0 && !licenseMatchesAny(license, cfg.LicenseAllow) {
+					result.Violations = append(result.Violations, Violation{
+						Code: "license_not_allowed", Severity: "medium", Rule: "license_allow",
+						Message: fmt.Sprintf("License %s is not in the policy allow list (%d package(s): %s).", license, len(packages), sample),
+					})
+				}
+			}
+		}
+	}
+
 	sortViolations(result.Violations)
 	for _, v := range result.Violations {
 		result.Counts[v.Severity]++
@@ -327,6 +382,27 @@ func severityRank(s string) int {
 	default:
 		return 3
 	}
+}
+
+func licenseMatchesAny(license string, patterns []string) bool {
+	value := strings.ToLower(strings.TrimSpace(license))
+	for _, p := range patterns {
+		pattern := strings.ToLower(strings.TrimSpace(p))
+		if pattern == "" {
+			continue
+		}
+		if matchPattern(pattern, value) {
+			return true
+		}
+	}
+	return false
+}
+
+func firstN(list []string, n int) []string {
+	if len(list) <= n {
+		return list
+	}
+	return list[:n]
 }
 
 func ignoredPath(patterns []string, file string) bool {

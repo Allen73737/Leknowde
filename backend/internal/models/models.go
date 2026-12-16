@@ -61,6 +61,7 @@ type Repository struct {
 	DefaultBranch    string `json:"default_branch"`
 	Status           string `json:"status"`
 	ParserMode       string `json:"parser_mode"`
+	PathScope        string `json:"path_scope"`
 	LastIndexedAt    string `json:"last_indexed_at"`
 	LastIndexedCommit string `json:"last_indexed_commit"`
 	IsDemo           bool   `json:"is_demo"`
@@ -336,4 +337,22 @@ type Embedding struct {
 	Content  string
 	Vector   []float64
 	Kind     string
+	Model    string
+}
+
+// OSVAdvisory is one operator-imported advisory record. It is matched against
+// parsed lockfiles deterministically and always carries its import timestamp,
+// so an old import is never presented as a live feed.
+type OSVAdvisory struct {
+	ID               string `json:"id,omitempty"`
+	AdvisoryID       string `json:"advisory_id"`
+	Ecosystem        string `json:"ecosystem"`
+	PackageName      string `json:"package_name"`
+	Summary          string `json:"summary"`
+	Severity         string `json:"severity"`
+	AffectedVersions string `json:"affected_versions"`
+	FixedVersion     string `json:"fixed_version"`
+	Source           string `json:"source,omitempty"`
+	ImportedBy       string `json:"imported_by,omitempty"`
+	ImportedAt       string `json:"imported_at,omitempty"`
 }

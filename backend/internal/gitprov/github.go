@@ -141,7 +141,8 @@ func (g *GitHub) ListBranches(ctx context.Context, token, owner, name string) ([
 	return out, nil
 }
 
-func (g *GitHub) ListTree(ctx context.Context, token, owner, name, branch string, maxFiles int) ([]FileEntry, error) {
+func (g *GitHub) ListTree(ctx context.Context, token, owner, name, branch, prefix string, maxFiles int) ([]FileEntry, error) {
+	prefix = strings.Trim(strings.ReplaceAll(strings.TrimSpace(prefix), "\\", "/"), "/")
 	body, err := g.get(ctx, token, fmt.Sprintf("/repos/%s/%s/git/trees/%s?recursive=1", url.PathEscape(owner), url.PathEscape(name), url.PathEscape(branch)))
 	if err != nil {
 		return nil, err
@@ -161,6 +162,9 @@ func (g *GitHub) ListTree(ctx context.Context, token, owner, name, branch string
 	out := []FileEntry{}
 	for _, t := range raw.Tree {
 		if t.Type != "blob" {
+			continue
+		}
+		if prefix != "" && !strings.HasPrefix(t.Path, prefix+"/") {
 			continue
 		}
 		if ShouldSkipPath(t.Path) {

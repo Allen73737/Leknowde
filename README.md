@@ -24,7 +24,7 @@ without any external credentials.
 | API | Go 1.25 + Gin, JWT, bcrypt, AES-256-GCM | Yes |
 | Storage | PostgreSQL (`pgx`) or SQLite (`modernc.org/sqlite`), one SQL schema | SQLite verified; PostgreSQL implemented |
 | Graph | `graph_nodes` / `graph_edges` with recursive traversal in Go | Yes |
-| Search | Full-text + JSON vectors + cosine similarity in Go | Yes (lexical mode) |
+| Search | Hybrid lexical + optional neural embeddings, fused with reciprocal-rank fusion | Yes (lexical mode verified; neural mode when the AI service has an embedding model) |
 | Intelligence | Python 3.11 + FastAPI + Tree-sitter | Yes |
 | LLM gateway | LiteLLM → Groq → Gemini (first configured wins) | Configured at runtime; no keys in this environment |
 
@@ -93,8 +93,12 @@ PostgreSQL notes and reverse-proxy guidance.
 ## What is implemented
 
 All of the following was exercised in a real browser session against the
-running stack, with zero page errors, plus a 69-assertion API smoke test and an
-eleven-test Playwright interaction suite.
+running stack, with zero page errors, plus a 136-assertion API smoke test and an
+eleven-test Playwright interaction suite. Features added in the depth increment
+(hybrid retrieval, scoped answers, SBOM/licence inventory, pattern-based risk
+scan and monorepo path scoping) were verified through that smoke suite and unit
+tests; their new interface panels type-check and build, and were not
+click-through tested in Playwright in that increment.
 
 ### Public site
 - `/` — product narrative, live evidence/citation treatment, graph context.
@@ -138,7 +142,13 @@ eleven-test Playwright interaction suite.
 - Workspaces: create, rename, members and roles, delete.
 - Repositories: demo dataset, a local ZIP/TAR/TAR.GZ source snapshot (no Git host or token
   needed), GitHub OAuth, GitHub/GitLab personal access tokens, manual
-  `owner/name`, re-index, delete.
+  `owner/name`, re-index, delete. Monorepo path scoping: connect or archive
+  upload accepts an optional `path_scope` (for example `packages/web`); the
+  pipeline indexes only files under that prefix, stores paths relative to the
+  scope, prunes stale files on re-index, and shows the logical name
+  `owner/name :: scope`. The repository header exposes a scope editor that
+  updates the prefix and queues a fresh index, with a conflict check when
+  another repository already indexes the same logical scope.
 - Repository overview: composition, fan-in leaders, detected routes, commits
   (demo history labelled as fixtures), and merged health signals with deductions.
 - Explorer with Monaco and file tree; symbol index; dependency summary with
@@ -156,6 +166,25 @@ eleven-test Playwright interaction suite.
   limitations.
 - Assistant: retrieval-first answers, per-citation file/line/snippet/reason,
   conversations persisted, `?q=` deep-link prefill, prompt-injection fencing.
+  Hybrid retrieval fuses lexical matches with AI-service embeddings through
+  reciprocal-rank fusion when the AI service reports neural embeddings, and
+  states which mode (`lexical` or `neural`) ran. Scopes restrict retrieval and
+  answer evidence to a repository, file, module prefix or API contract route;
+  a scope that matches nothing returns no evidence and explains why. The
+  answer-quality contract validates every generated answer claim against
+  retrieved citations; a failed contract withholds the generated answer and
+  returns a deterministic summary with an `insufficient` confidence notice.
+  The panel shows the contract result, citations, scope, retrieval budget and
+  "What I read".
+- Dependencies, supply chain and risk: CycloneDX 1.5 SBOM JSON/XML downloads
+  built deterministically from indexed lockfiles and manifests; licence
+  inventory with UNKNOWN for undeclared metadata (never guessed); a
+  template-free readable PDF export of the inventory and risk scan; and a
+  pattern-based risk scan (secret patterns with redaction, entropy checks,
+  dangerous constructs, and exact matching against operator-imported advisory
+  records) clearly labelled as pattern-based, not full SAST. Workspace owners
+  and admins can import up to 500 dated advisory records in one request, list
+  them with import timestamps and export them.
 - Onboarding plan: 7 deterministic steps with exercises and browser-local
   progress.
 - Digital twin: queryable static graph projection with node-kind statistics and
@@ -181,6 +210,12 @@ eleven-test Playwright interaction suite.
   with `history.replaceState`, so no route round trip is needed and links
   survive reloads.
 - Exports: policy JSON, a PDF of the run result, and a copyable CI command.
+- Licence rules: `license_allow` and `license_deny` patterns are part of the
+  same policy document consumed by the console, API and CLI. Matching is
+  case-insensitive with a trailing `*` wildcard; a denied licence produces a
+  high-severity `license_denied` violation, and a declared licence outside a
+  non-empty allowlist produces `license_not_allowed`. Undeclared metadata is
+  `UNKNOWN` and is never inferred from the package name or a registry.
 - The policy editor and the README About editor share one unsaved-changes guard:
   it intercepts same-origin link clicks and `beforeunload`, and resolves through
   the accessible alertdialog. Browser back/forward cannot be blocked reliably;
@@ -211,7 +246,7 @@ samples/                 sample requests/payloads
 # API end-to-end (starts its own account, indexes the demo, removes it after)
 cd backend
 powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1
-# => SMOKE_OK checks=69
+# => SMOKE_OK checks=136
 
 # Intelligence service
 cd ai-services
@@ -237,11 +272,12 @@ Last full run in this environment:
 | --- | --- |
 | `go build ./...` | pass |
 | `go vet ./...` | pass |
-| `go test ./...` | pass (includes archive, store and HTTP API tests) |
-| `backend/scripts/smoke.ps1` | `SMOKE_OK checks=69` |
+| `go test ./...` | pass (includes archive, store, HTTP API, answer-contract, retrieval, risk, supply-chain and licence-policy tests) |
+| `backend/scripts/smoke.ps1` | `SMOKE_OK checks=136` |
+| Depth increment (live API, fresh SQLite) | pass: hybrid search metadata; scoped chat for repo/file/module/contract and a matching-nothing scope; contract failure on no evidence; scoped archive upload; relative paths and stale-file pruning after re-scope; SBOM JSON/XML and 404 without manifests; licence inventory with UNKNOWN; pattern scan with redaction; advisory import/list/export and deterministic matching; licence allow/deny policy runs; scope traversal rejection |
 | `pytest` (ai-services) | 11 passed |
 | `npm run typecheck` | pass |
-| `npm run build` | pass (42 route files) |
+| `npm run build` | pass (production build) |
 | Local archive upload (live API, SQLite) | pass: ZIP and TAR.GZ create/replace, traversal rejection, 401/403, entry and expansion caps, delete cleanup |
 | `npx playwright test` | 11 passed (Chromium, live stack) |
 | Browser smoke (Chrome, live stack) | pass, 0 page errors |
@@ -251,7 +287,9 @@ Last full run in this environment:
 ## Honest status
 
 Implemented and verified locally: everything listed above, on SQLite, with the
-deterministic analysers and the lexical embedding mode.
+deterministic analysers and the lexical embedding mode. The retrieval pipeline
+uses neural embeddings only when the AI service reports a configured embedding
+model; otherwise it records `lexical` mode rather than claiming semantic search.
 
 Implemented but not exercised here: the PostgreSQL code path (same schema,
 `Rebind` dialect layer) — no PostgreSQL server was available in this
@@ -285,6 +323,20 @@ Sixteen checks ran in a dedicated archive suite and the smoke suite now reports
 `SMOKE_OK checks=69`. Unit tests cover the readers, the limits and a stale-file
 deletion bug that previously let removed files survive re-indexing. Details and
 gaps are in `documentation/delivery-report.md` §2.5.
+
+The depth increment (migration `0010`: hybrid semantic search, answer-quality
+contract, deterministic risk scanners, SBOM and licence policy, monorepo path
+scoping) was built and exercised end to end on 2026-12-17 against a fresh
+SQLite database. `go build ./...`, `go vet` on the changed packages,
+`go test ./...`, `npx tsc --noEmit` and `next build --turbopack` pass; the
+smoke suite reports `SMOKE_OK checks=136`. The smoke run covers scoped chat
+(repository, file, module, API contract and a matching-nothing scope), contract
+failure when no evidence is retrieved, scoped archive upload with relative
+paths and stale-file pruning after a scope change, CycloneDX 1.5 JSON/XML SBOM
+downloads, licence inventory with UNKNOWN declarations, pattern-based scan
+redaction, advisory import/list/export with deterministic matching, licence
+allow/deny policy violations and scope traversal rejection. Details and
+remaining gaps are in `documentation/delivery-report.md` §2.6.
 
 Not implemented in this build:
 

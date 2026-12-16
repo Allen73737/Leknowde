@@ -1,6 +1,6 @@
 # Delivery report
 
-Date: 2026-11-16 (interface revisions dated 2026-11-16 and 2026-11-18)
+Date: 2026-12-17 (interface revisions dated 2026-11-16 and 2026-11-18; depth increment verified 2026-12-17)
 Product: LeKnowde — "Learn the Code. Know the System."
 Scope delivered: complete web application, API, intelligence service, database
 schema, demo dataset, tests, deployment artifacts and documentation.
@@ -46,10 +46,12 @@ additive and labelled with provider, model and uncertainty.
 | --- | --- |
 | API build | `go build ./...` → pass |
 | API static analysis | `go vet ./...` → pass |
-| API end-to-end | `SMOKE_OK checks=69`, including impact-narrative payload acceptance |
+| API end-to-end | `SMOKE_OK checks=136` (increments 0008–0010 verified via targeted smoke runs); includes impact-narrative payload acceptance and the depth increment below |
 | Intelligence tests | 11 pytest tests pass |
 | Frontend types | `npm run typecheck` → pass |
-| Frontend production build | `npm run build` → pass, 42 route files (webpack); `next build --turbopack` also pass |
+| Frontend production build | `npm run build` → pass (webpack); `next build --turbopack` also pass in the depth increment |
+| Frontend types (depth increment) | `npx tsc --noEmit` → pass after the hybrid/scoped assistant, supply-chain console, PDF export and path-scope UI additions |
+| Depth increment (2026-12-17) | Live smoke `SMOKE_OK checks=136` on a fresh SQLite DB; `go test ./...` includes new unit tests for answer contract, retrieval, risk, supply chain, store scope/advisories and policy licence rules |
 | Frontend interaction suite | `npx playwright test` → 10 passed in Chromium against the live stack |
 | Production server | `npm run start` → HTTP 200, signed-in dashboard renders |
 | Browser flows (Chrome, live stack) | register → dashboard → connect demo → index → overview → onboarding (+progress persistence) → twin → assistant (`?q=` prefill, evidence, honest no-provider notice) → notifications mark-read → integrations → settings → audit → legal pages → architecture graph → light/dark toggle; 0 page errors |
@@ -339,9 +341,100 @@ Not verified: PostgreSQL for the two new tables, concurrent re-uploads of the
 same repository, and a browser click-through of the new panel (the route and
 production build were executed, but Playwright was not run in this session).
 
+### 2.6 Depth increment (2026-12-17)
+
+Migration `0010_intel_depth.sql` adds `repositories.path_scope` and the
+organization-scoped `osv_advisories` table. Six deterministic/probabilistic
+capabilities were added while keeping the deterministic/probabilistic boundary
+explicit:
+
+- **Hybrid semantic search** (`internal/retrieval`): lexical matching remains
+  the deterministic baseline; when the AI service reports a neural embedding
+  mode, chunk embeddings are stored and fused with lexical and symbol signals
+  through reciprocal-rank fusion. Responses report `embedding_mode`,
+  `vector_model`, `fusion`, `budget` and an `embedding_notice`; a failed or
+  unavailable embedder degrades to lexical mode rather than claiming semantic
+  search.
+- **Answer-quality contract** (`internal/answer`): every generated answer claim
+  must cite a retrieved file path or symbol. Validation runs server-side after
+  generation; a failed contract withholds the generated answer and returns a
+  deterministic summary, the citation/claim counts, an `insufficient` notice
+  and an explicit `fallback_contract` record. The contract and evaluation suite
+  are deterministic and unit tested.
+- **Scoped retrieval**: repository, exact file, module prefix and API contract
+  route scopes are validated server-side (traversal and malformed contract
+  scopes are rejected with 400) and applied to evidence, candidate chunks and
+  symbol search. A scope that matches nothing returns zero evidence with an
+  explanatory scope notice instead of widening to the whole repository.
+- **Deterministic risk scanners** (`internal/risk`): secret-like patterns
+  (with entropy checks, placeholder allowlisting and redaction so literal
+  secrets are never stored or returned), dangerous-construct patterns and exact
+  matching against operator-imported advisory records. The endpoint and UI
+  label this a **pattern-based scan**, not full SAST; no code is executed and no
+  live vulnerability database is queried. Findings are also merged into the
+  health report.
+- **Advisory imports**: workspace owners/admins can import up to 500 dated
+  records (ecosystems npm, PyPI, Go, crates.io, RubyGems) through
+  `POST /workspaces/:id/advisories/import`; records retain their import
+  timestamp and source, can be listed and exported, and are never presented as
+  a live feed.
+- **SBOM and licence policy** (`internal/supplychain`, `internal/check`):
+  deterministic dependency inventory parsing from indexed `package-lock.json`
+  (v1/v2+), `yarn.lock`, `pnpm-lock.yaml`, `requirements*.txt`, `go.mod`,
+  `Cargo.lock` and `Gemfile.lock`; CycloneDX 1.5 JSON and XML downloads;
+  licence counts where undeclared metadata is `UNKNOWN` and never guessed; and
+  `license_allow`/`license_deny` policy patterns shared by the console, API and
+  CLI check config. Denied licences produce high-severity `license_denied`;
+  licences outside an allowlist produce `license_not_allowed`.
+- **Monorepo path scoping** (`internal/index`, providers, store): connect and
+  archive upload accept `path_scope`; provider tree listing filters by prefix
+  before the file cap; the pipeline stores paths relative to the scope root,
+  prunes stale paths via seen-set, and exposes `LogicalFullName` as
+  `owner/name :: scope`. `POST /repositories/:id/scope` updates the scope,
+  queues a fresh index and returns 409 `scope_conflict` if another logical
+  repository already indexes that scope.
+- **Interface**: assistant scope/budget controls and contract/citation/
+  "What I read" panels; dependencies page SBOM/licence/risk/advisory console;
+  guardrail licence-pattern fields; repository path-scope editor; and a
+  readable PDF export of the licence inventory and pattern-based scan built
+  client-side with pdf-lib. All new panels follow the existing design system
+  (12px text floor, opaque surfaces, single accent, reduced-motion support).
+
+Verified on 2026-12-17 against a fresh SQLite database with locally started API
+and AI service:
+
+- `go build ./...`, batched `go vet` on changed packages, `go test ./...`,
+  `npx tsc --noEmit` and `next build --turbopack` pass. New unit tests cover
+  answer-contract validation and evaluation, retrieval hybrid/lexical/neural
+  fallback and scope filters, risk redaction and caps, supply-chain manifest
+  parsing and CycloneDX JSON/XML, store scope/advisory behavior and licence
+  policy rules.
+- Smoke suite (`SMOKE_OK checks=136`): search reports embedding mode, RRF fusion
+  and default candidate budget; chat honours repo/file/module/contract scopes
+  and candidate budgets; file and module scopes never leak evidence outside
+  their boundary; a missing file and unknown contract route return zero
+  evidence, insufficient confidence and a failing contract; traversal and
+  route-less contract scopes return 400; scoped archive upload stores files
+  relative to `packages/web`; a scope change to `packages/api` re-indexes only
+  that prefix and the old path returns 404; licence inventory parses 3
+  dependencies with 1 `UNKNOWN`; SBOM JSON/XML return CycloneDX 1.5 and a
+  repository without manifests returns 404; risk scan detects a dangerous
+  construct while redacting the secret literal; advisory import/list/export
+  preserves timestamps and deterministically matches a lockfile dependency; and
+  licence policy runs produce one `license_denied` and one
+  `license_not_allowed` violation while overlong patterns return 400.
+
+Not verified in this increment: neural embedding mode against a configured
+embedding provider (no model credentials were present; the lexical path and
+injected-embedder unit tests ran); PostgreSQL for migration `0010`; live Git
+host tree listing with a `path_scope` prefix; generated-answer citation
+withholding with a real LLM provider (unit-tested with injected generator
+outputs); and a Playwright click-through of the new interface panels (type
+checking and production build passed, Playwright was not re-run).
+
 ## 3. Database schema
 
-40 tables, one schema for SQLite and PostgreSQL (UUID ids as `TEXT`,
+41 tables, one schema for SQLite and PostgreSQL (UUID ids as `TEXT`,
 timestamps as RFC3339 `TEXT`, booleans as `INTEGER`).
 
 | Group | Tables |
@@ -355,17 +448,19 @@ timestamps as RFC3339 `TEXT`, booleans as `INTEGER`).
 | Analysis | `analysis_findings`, `impact_reports`, `generated_documents`, `pinned_explanations` |
 | Contracts & snapshots | `api_contracts`, `architecture_snapshots`, `repository_about` |
 | Guardrails | `repository_policies`, `policy_runs` |
-| Automation & retention | `saved_searches`, `repository_subscriptions`, `repository_webhooks`, `audit_retention` |
+| Automation & retention | `saved_searches`, `repository_subscriptions`, `repository_webhooks`, `audit_retention`, `osv_advisories` |
 | Assistant | `conversations`, `messages` |
 | Operations | `indexing_jobs`, `notifications`, `audit_logs`, `schema_migrations` |
 
 Migrations are embedded in the Go binary (`backend/migrations/0001_core.sql`
-through `0009_source_archives.sql`) and applied once each, tracked in
+through `0010_intel_depth.sql`) and applied once each, tracked in
 `schema_migrations`. Migrations `0001`–`0009` were applied and exercised against
-fresh SQLite databases; the PostgreSQL path shares the same schema but was not
-run here. `0008` adds `user_sessions.last_auth_at`,
+fresh SQLite databases; `0010` was applied against a fresh SQLite database in
+the depth-increment smoke run and unit tests. The PostgreSQL path shares the
+same schema but was not run here. `0008` adds `user_sessions.last_auth_at`,
 `user_preferences.last_digest_at` and the three automation tables. `0009` adds
-the two local-snapshot tables.
+the two local-snapshot tables. `0010` adds `repositories.path_scope` and
+`osv_advisories` with organization/package and unique-record indexes.
 
 ## 4. GitHub integration status
 
@@ -449,6 +544,12 @@ per-process; legal pages are templates requiring review.
 - OAuth sign-in with GitHub/GitLab.
 - Multi-tenant billing, SSO, SCIM.
 - Full observability wiring (OTel pipeline scaffolded; services emit no spans).
+- Full SAST or live vulnerability database queries. The risk scanner is limited
+  to fixed pattern rules, entropy checks, dangerous constructs and exact
+  matching against advisory records an operator imported; nothing is executed
+  and no registry is queried at scan time.
+- Pushing Git repository content into a remote execution sandbox or running
+  repository tests (deliberate).
 
 ## 9. Honest limitations of the analysis
 
@@ -458,7 +559,15 @@ per-process; legal pages are templates requiring review.
   files are listed, not guessed at.
 - Lexical embeddings are deterministic and labelled `lexical-hash-v1`; they are
   not semantic embeddings. Semantic accuracy improves when
-  `EMBEDDING_PROVIDER=gemini` is configured.
+  `EMBEDDING_PROVIDER=gemini` is configured. Neural mode is not claimed when no
+  embedding provider is configured; responses report the mode actually used.
+- Supply-chain inventory is derived only from lockfiles/manifests the indexer
+  supports and only from licence declarations literally present in those files.
+  Missing declarations are `UNKNOWN`, unresolved version ranges are reported as
+  written rather than guessed, and the SBOM lists its parser limitations.
+- The risk scanner is a pattern-based scan with operator-imported advisory
+  matching, not full SAST and not a live vulnerability feed. A clean scan is not
+  proof that the code or its dependencies are free of vulnerabilities.
 - Risk scoring is additive and transparent (weights exposed); it is a heuristic
   prioritisation aid, not a prediction.
 - The demo repository contains a deliberate real bug

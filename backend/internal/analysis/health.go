@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/leknowde/platform/backend/internal/models"
+	"github.com/leknowde/platform/backend/internal/risk"
 	"github.com/leknowde/platform/backend/internal/store"
+	"github.com/leknowde/platform/backend/internal/supplychain"
 )
 
 // HealthSummary is a deterministic, explainable quality score. Every penalty is
@@ -65,6 +67,7 @@ func BuildFindings(ctx context.Context, st *store.Store, repoID, branch string) 
 		lines                   int
 	}
 	files := []fileRow{}
+	textFiles := []store.TextFile{}
 	for rows.Next() {
 		var f fileRow
 		var content *string
@@ -76,10 +79,26 @@ func BuildFindings(ctx context.Context, st *store.Store, repoID, branch string) 
 			f.content = *content
 		}
 		files = append(files, f)
+		textFiles = append(textFiles, store.TextFile{Path: f.path, Language: f.language, Content: f.content, LineCount: f.lines})
 	}
 	rows.Close()
 
 	findings := []models.Finding{}
+	// Deterministic pattern-based risk scan: secrets, dangerous constructs and
+	// imported advisory matches over the same indexed snapshot.
+	findings = append(findings, risk.ScanFiles(textFiles)...)
+	manifests := []supplychain.Source{}
+	for _, f := range textFiles {
+		if supplychain.IsManifest(f.Path) {
+			manifests = append(manifests, supplychain.Source{Path: f.Path, Content: f.Content})
+		}
+	}
+	if len(manifests) > 0 {
+		inventory := supplychain.BuildInventory(manifests)
+		if advisories, aerr := st.AdvisoriesForRepository(ctx, repoID); aerr == nil && len(advisories) > 0 {
+			findings = append(findings, risk.AdvisoryFindings(supplychain.MatchAdvisories(inventory, advisories))...)
+		}
+	}
 	add := func(kind, severity, title, description, filePath string, start, end int, evidence map[string]any) {
 		raw, _ := json.Marshal(evidence)
 		findings = append(findings, models.Finding{
@@ -333,9 +352,8 @@ func SummariseHealth(findings []models.Finding, m Metrics) HealthSummary {
 		Metrics:    m,
 		Limitations: []string{
 			"Complexity values are approximate branch-point counts, not a formal cyclomatic complexity AST pass.",
-			"Security checks are pattern based and produce review candidates, never confirmed vulnerabilities.",
+			"Security and supply-chain checks are deterministic pattern scans and imported advisory matches, never confirmed vulnerabilities or a live advisory feed.",
 			"Test coverage is inferred from import relationships; no runtime coverage data is collected.",
-			"Dependency vulnerability checks require an external advisory database and are not performed here.",
 		},
 	}
 	weights := map[string]int{"critical": 12, "high": 6, "medium": 2, "low": 1}
