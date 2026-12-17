@@ -98,12 +98,31 @@ func (s *Store) ImportOSVAdvisories(ctx context.Context, orgID, userID string, l
 	if orgID == "" {
 		return 0, fmt.Errorf("organization is required")
 	}
-	now := platform.Now()
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
+	count, err := importOSVAdvisoriesTx(ctx, tx, orgID, userID, list)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO osv_advisory_history
+		(id, organization_id, action, advisory_count, details, actor_id, created_at)
+		VALUES (?,?,?,?,?,?,?)`,
+		NewID(), orgID, "import", count, "imported or updated advisory records", userID, platform.Now()); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+// importOSVAdvisoriesTx upserts normalized advisory records on an existing
+// transaction and returns how many records were written.
+func importOSVAdvisoriesTx(ctx context.Context, tx *platform.Tx, orgID, userID string, list []models.OSVAdvisory) (int, error) {
+	now := platform.Now()
 	count := 0
 	for _, a := range list {
 		a.AdvisoryID = strings.TrimSpace(a.AdvisoryID)
@@ -144,9 +163,6 @@ func (s *Store) ImportOSVAdvisories(ctx context.Context, orgID, userID string, l
 		}
 		count++
 	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
-	}
 	return count, nil
 }
 
@@ -160,7 +176,7 @@ func normalizeSeverity(value string) string {
 }
 
 func (s *Store) ListOSVAdvisories(ctx context.Context, orgID string) ([]models.OSVAdvisory, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT advisory_id, ecosystem, package_name, summary, severity, affected_versions, fixed_version, source, imported_by, imported_at
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, advisory_id, ecosystem, package_name, summary, severity, affected_versions, fixed_version, source, imported_by, imported_at
 		FROM osv_advisories WHERE organization_id = ? ORDER BY package_name ASC, advisory_id ASC`, orgID)
 	if err != nil {
 		return nil, err
@@ -169,7 +185,7 @@ func (s *Store) ListOSVAdvisories(ctx context.Context, orgID string) ([]models.O
 	out := []models.OSVAdvisory{}
 	for rows.Next() {
 		var a models.OSVAdvisory
-		if err := rows.Scan(&a.AdvisoryID, &a.Ecosystem, &a.PackageName, &a.Summary, &a.Severity, &a.AffectedVersions, &a.FixedVersion, &a.Source, &a.ImportedBy, &a.ImportedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.AdvisoryID, &a.Ecosystem, &a.PackageName, &a.Summary, &a.Severity, &a.AffectedVersions, &a.FixedVersion, &a.Source, &a.ImportedBy, &a.ImportedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, a)

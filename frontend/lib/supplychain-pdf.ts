@@ -234,6 +234,39 @@ export async function buildSupplyChainPdf({
   }
   y -= 6;
 
+  const manifestReports = licenses.manifest_reports ?? [];
+  if (manifestReports.length > 0) {
+    sectionTitle("MANIFEST PARSER DIAGNOSTICS");
+    manifestReports.forEach((report, index) => {
+      ensure(14);
+      if (index % 2 === 1) {
+        page.drawRectangle({ x: PAGE.margin, y: y - 11, width: CONTENT, height: 13, color: rgb(...WASH) });
+      }
+      page.drawText(fit(report.path, mono, 7.8, 230), {
+        x: PAGE.margin + 4,
+        y: y - 8,
+        size: 7.8,
+        font: mono,
+        color: rgb(...INK),
+      });
+      page.drawText(
+        fit(`${report.kind} | ${report.status.replaceAll("_", " ")} | ${report.dependencies} dependencies`, body, 7.8, 300),
+        {
+          x: PAGE.margin + 250,
+          y: y - 8,
+          size: 7.8,
+          font: body,
+          color: report.status === "parse_error" ? rgb(...DANGER) : rgb(...MUTED),
+        },
+      );
+      y -= 14;
+      if (report.warning) {
+        paragraph(`Warning: ${report.path}: ${report.warning}`, 7.5, WARNING, 4);
+      }
+    });
+    y -= 4;
+  }
+
   sectionTitle("DEPENDENCIES");
   if (licenses.dependencies.length === 0) {
     paragraph("No dependencies were parsed from the indexed manifests.", 8.2, FAINT);

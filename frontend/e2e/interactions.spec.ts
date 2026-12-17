@@ -218,7 +218,7 @@ test("command palette navigation also respects unsaved edits", async ({ page }) 
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await expect(palette).toBeVisible();
   await page.getByRole("combobox", { name: "Search or command" }).fill("Dashboard");
-  await page.getByRole("option", { name: /Dashboard/ }).first().click();
+  await page.getByRole("option", { name: "Dashboard", exact: true }).click();
 
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toBeVisible();
@@ -266,6 +266,9 @@ test("audit table windows large result sets and still reaches the last row", asy
   });
 
   await page.goto("/app/audit", { waitUntil: "domcontentloaded" });
+  // The table writes its sort state to the URL after hydration; waiting for
+  // that marker keeps the filter keystrokes from landing on server markup.
+  await expect(page).toHaveURL(/sort=/);
   await page.getByLabel("Search audit events").fill("regression");
   await expect(page.getByText(/500 loaded · 500 matching/)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/windowed ·/)).toBeVisible();

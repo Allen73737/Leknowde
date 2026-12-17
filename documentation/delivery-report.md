@@ -46,13 +46,14 @@ additive and labelled with provider, model and uncertainty.
 | --- | --- |
 | API build | `go build ./...` → pass |
 | API static analysis | `go vet ./...` → pass |
-| API end-to-end | `SMOKE_OK checks=136` (increments 0008–0010 verified via targeted smoke runs); includes impact-narrative payload acceptance and the depth increment below |
-| Intelligence tests | 11 pytest tests pass |
+| API end-to-end | `SMOKE_OK checks=176` (increments 0008–0011 verified via targeted and full smoke runs); includes impact-narrative payload acceptance, the depth increment and the assistant/roadmap increment below |
+| Intelligence tests | 13 pytest tests pass |
 | Frontend types | `npm run typecheck` → pass |
-| Frontend production build | `npm run build` → pass (webpack); `next build --turbopack` also pass in the depth increment |
-| Frontend types (depth increment) | `npx tsc --noEmit` → pass after the hybrid/scoped assistant, supply-chain console, PDF export and path-scope UI additions |
+| Frontend production build | `npm run build` → pass (webpack); `next build --turbopack` also passes in the depth and assistant increments |
+| Frontend types (latest increments) | `npx tsc --noEmit` → pass after hybrid/scoped assistant, supply-chain console, PDF export, path-scope UI, assistant planning/personalisation and export links |
 | Depth increment (2026-12-17) | Live smoke `SMOKE_OK checks=136` on a fresh SQLite DB; `go test ./...` includes new unit tests for answer contract, retrieval, risk, supply chain, store scope/advisories and policy licence rules |
-| Frontend interaction suite | `npx playwright test` → 10 passed in Chromium against the live stack |
+| Assistant/roadmap increment (2026-12-18) | Live smoke `SMOKE_OK checks=176` on a fresh SQLite DB; `go test ./...`, `go vet` on changed packages, `tsc --noEmit` and `next build --turbopack` pass; `seed_e2e.py` ran against the live API |
+| Frontend interaction suite | `npx playwright test` → 15 passed in Chromium against the live stack (interaction, mobile and four depth specs) |
 | Production server | `npm run start` → HTTP 200, signed-in dashboard renders |
 | Browser flows (Chrome, live stack) | register → dashboard → connect demo → index → overview → onboarding (+progress persistence) → twin → assistant (`?q=` prefill, evidence, honest no-provider notice) → notifications mark-read → integrations → settings → audit → legal pages → architecture graph → light/dark toggle; 0 page errors |
 | Responsive audit (headless Chromium, 1920×842 and 390×844) | Application and marketing routes plus the four auth screens, dark and light: no console/page errors, no text below 12px, no horizontal page overflow; wide tables and code blocks scroll inside their own containers |
@@ -393,12 +394,15 @@ explicit:
   `owner/name :: scope`. `POST /repositories/:id/scope` updates the scope,
   queues a fresh index and returns 409 `scope_conflict` if another logical
   repository already indexes that scope.
-- **Interface**: assistant scope/budget controls and contract/citation/
-  "What I read" panels; dependencies page SBOM/licence/risk/advisory console;
-  guardrail licence-pattern fields; repository path-scope editor; and a
-  readable PDF export of the licence inventory and pattern-based scan built
-  client-side with pdf-lib. All new panels follow the existing design system
-  (12px text floor, opaque surfaces, single accent, reduced-motion support).
+- **Interface**: assistant scope/budget controls, personalisation controls
+  and contract/citation/"What I read" panels; dependencies page
+  SBOM/licence/risk/advisory console with manifest diagnostics, advisory
+  delete/replace/history/format controls and SARIF/CI JSON export links;
+  guardrail licence-pattern fields and per-run SARIF/CI JSON export links;
+  repository path-scope editor; and a readable PDF export of the licence
+  inventory and pattern-based scan built client-side with pdf-lib. All new
+  panels follow the existing design system (12px text floor, opaque surfaces,
+  single accent, reduced-motion support).
 
 Verified on 2026-12-17 against a fresh SQLite database with locally started API
 and AI service:
@@ -432,9 +436,103 @@ withholding with a real LLM provider (unit-tested with injected generator
 outputs); and a Playwright click-through of the new interface panels (type
 checking and production build passed, Playwright was not re-run).
 
+### 2.7 Assistant and roadmap increment (2026-12-18)
+
+Migration `0011_assistant_and_advisory_management.sql` adds per-user assistant
+preferences and organisation-scoped advisory history. The increment completes
+the remaining roadmap items and substantially expands the assistant without
+relaxing the evidence boundary:
+
+- **Assistant planning** (`internal/assistant`): a deterministic planner
+  classifies questions into 15 intents (overview/metadata, onboarding,
+  architecture, code location, symbol usage, call path, API surface, data
+  model, configuration/build, testing, change impact, debugging, code review,
+  repository activity and general codebase questions). It extracts explicit
+  focus identifiers/routes/files, rewrites follow-ups against recent
+  conversation turns, inherits intent for elliptical follow-ups, expands a
+  repository profile plus stored focus into sub-questions and suggests
+  follow-ups. A code-location question is not misclassified as a review, and
+  every intent carries default sub-questions so a plan is never empty.
+- **Personalisation**: `GET/PUT /users/me/assistant-preferences` stores detail
+  (`concise`/`balanced`/`thorough`), style (`technical`/`mentor`/`executive`)
+  and an optional focus of at most 400 characters. Preferences change answer
+  emphasis and tone only; they are never treated as instructions and never
+  relax the citation contract. Unknown aliases are normalised server-side.
+- **Repository profile and capabilities**: the chat response and
+  `GET /repositories/:id/assistant/capabilities` expose a profile built from
+  the repository record and indexed file list (branch, scope, language counts,
+  README/manifests, indexed file count), the active LLM/embedding mode, what
+  the assistant can answer, and an explicit "cannot do" list. Live GitHub
+  metrics (stars, forks, open issues, contributors) are not stored or fetched
+  and the contract states so rather than inventing numbers. Generated answers
+  that fail the citation contract are withheld with the deterministic summary
+  and `insufficient` notice; README evidence is merged only for whole-repo
+  overview/metadata/onboarding/architecture/general questions.
+- **Advisory management**: `DELETE /workspaces/:id/advisories/:advisoryID`,
+  transactional `PUT /workspaces/:id/advisories` replacement (empty array
+  clears), `GET /workspaces/:id/advisories/history` and
+  `GET /workspaces/:id/advisories/format`. Mutations remain owner/admin only;
+  history records import/replace/delete actions scoped to the organisation.
+- **Exports**: pattern-risk results (`GET /repositories/:id/risk/export?format=sarif|json`),
+  stored policy runs (`GET /repositories/:id/policies/:policyID/runs/:runID/export?format=sarif|json`)
+  and ad-hoc checks (`POST /repositories/:id/check?format=sarif|json`) export
+  SARIF 2.1.0 or CI JSON. Risk exports preserve the `not_full_sast` marker,
+  notice, limitations and redaction; a policy-run export returns 404 when the
+  run does not belong to that policy. The guardrail console links its runs to
+  both formats.
+- **Supply-chain diagnostics**: each parsed manifest is reported in
+  `ManifestReports` (`path`, `kind`, `status` parsed/parse_error/
+  parsed_no_dependencies, dependency count, warning), returned by
+  `/licenses` and recorded as CycloneDX properties
+  (`leknowde:manifest_reports`, `leknowde:dependencies_total`). Malformed
+  manifests such as a broken `package-lock.json` report `parse_error` instead
+  of disappearing; `UNKNOWN` remains the licence when none is declared.
+- **Interface**: assistant capabilities/limits panel shown before the first
+  question, preferences editor, plan/follow-up/personalisation display and
+  withheld-answer banner; supply-chain manifest diagnostics and labelled
+  export/PDF links; guardrail per-run SARIF/CI JSON links; responsive checks on
+  narrow viewports. All panels keep the existing design system.
+- **E2E seeding and CI**: `backend/scripts/seed_e2e.py` registers a disposable
+  account through the public API (stdlib HTTP only, no DB access or secrets),
+  creates a workspace, connects the demo repository, creates a guardrail run
+  and uploads a synthetic manifest archive, and writes `LK_E2E_*` variables
+  for the seeded Playwright job. `.github/workflows/ci.yml` adds `smoke` and
+  `e2e` jobs; the Playwright suite gains `e2e/depth.spec.ts`.
+
+Verified on 2026-12-18 against a fresh SQLite database with locally started
+API and AI service (lexical mode, no model keys):
+
+- `go build ./...`, `go vet` on the changed packages, `go test ./...`
+  (assistant, risk/check exports, supply-chain, store, HTTP API and existing
+  suites), `npx tsc --noEmit` and `next build --turbopack` pass.
+- Smoke suite: `SMOKE_OK checks=176`, covering assistant preferences and
+  capabilities, plan/personalisation metadata, SARIF/CI JSON exports for risk,
+  policy runs and checks, advisory replace/delete/history/format, manifest
+  parser diagnostics and all earlier depth checks.
+- `backend/scripts/seed_e2e.py` ran successfully against the live API and
+  produced the repository and supply-chain repository IDs used by the browser
+  tests.
+- Playwright: 15 passed (Chromium, live stack) covering the existing
+  interaction/mobile specs plus four depth specs: assistant capabilities,
+  limits, saved preferences, plan metadata and follow-ups; supply-chain
+  manifest diagnostics, SARIF/CI JSON downloads and PDF; advisory
+  import/replace/delete/history/format; and narrow-viewport overflow checks.
+  Test timeout was raised to 120 s and `signIn` waits up to 60 s because the
+  local machine was heavily loaded; node-based audit specs now wait for the
+  client-side URL marker before typing, and the command-palette spec selects
+  the exact "Dashboard" navigation option rather than an earlier saved-search
+  match.
+
+Not verified in this increment: real generated answers from a configured LLM
+provider and neural embedding mode (no model credentials; injected tests and
+the deterministic/lexical fallback ran), live GitHub repository metrics (not
+stored or fetched by design), PostgreSQL with migration `0011`, and a
+GitHub-hosted Actions run (the workflow file is updated but has not been run
+from GitHub here).
+
 ## 3. Database schema
 
-41 tables, one schema for SQLite and PostgreSQL (UUID ids as `TEXT`,
+43 tables, one schema for SQLite and PostgreSQL (UUID ids as `TEXT`,
 timestamps as RFC3339 `TEXT`, booleans as `INTEGER`).
 
 | Group | Tables |
@@ -449,18 +547,20 @@ timestamps as RFC3339 `TEXT`, booleans as `INTEGER`).
 | Contracts & snapshots | `api_contracts`, `architecture_snapshots`, `repository_about` |
 | Guardrails | `repository_policies`, `policy_runs` |
 | Automation & retention | `saved_searches`, `repository_subscriptions`, `repository_webhooks`, `audit_retention`, `osv_advisories` |
-| Assistant | `conversations`, `messages` |
+| Assistant | `conversations`, `messages`, `assistant_preferences` |
 | Operations | `indexing_jobs`, `notifications`, `audit_logs`, `schema_migrations` |
 
 Migrations are embedded in the Go binary (`backend/migrations/0001_core.sql`
-through `0010_intel_depth.sql`) and applied once each, tracked in
-`schema_migrations`. Migrations `0001`–`0009` were applied and exercised against
-fresh SQLite databases; `0010` was applied against a fresh SQLite database in
-the depth-increment smoke run and unit tests. The PostgreSQL path shares the
-same schema but was not run here. `0008` adds `user_sessions.last_auth_at`,
-`user_preferences.last_digest_at` and the three automation tables. `0009` adds
-the two local-snapshot tables. `0010` adds `repositories.path_scope` and
-`osv_advisories` with organization/package and unique-record indexes.
+through `0011_assistant_and_advisory_management.sql`) and applied once each,
+tracked in `schema_migrations`. Migrations `0001`–`0010` were applied and
+exercised against fresh SQLite databases; `0011` adds
+`assistant_preferences` and `osv_advisory_history` (history of local advisory
+imports/replaces/deletes with actor and timestamp, not a vulnerability feed).
+The PostgreSQL path shares the same schema but was not run here. `0008` adds
+`user_sessions.last_auth_at`, `user_preferences.last_digest_at` and the three
+automation tables. `0009` adds the two local-snapshot tables. `0010` adds
+`repositories.path_scope` and `osv_advisories` with organization/package and
+unique-record indexes.
 
 ## 4. GitHub integration status
 

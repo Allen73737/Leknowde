@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -307,6 +306,7 @@ func (s *Server) handleLicenses(c *gin.Context) {
 		"dependency_count": len(inventory.Dependencies),
 		"truncated":        truncated,
 		"manifest_files":   inventory.ManifestFiles,
+		"manifest_reports": inventory.ManifestReports,
 		"limitations":      inventory.Limitations,
 		"notice":           "Licence values come only from declarations present in indexed lockfiles or manifests. UNKNOWN means the file did not state a licence; it is never inferred.",
 	})
@@ -419,22 +419,11 @@ func (s *Server) handleListAdvisories(c *gin.Context) {
 // organization. Workspace owners and admins only, bounded in batch size and
 // field length, and every record keeps its import time.
 func (s *Server) handleImportAdvisories(c *gin.Context) {
-	workspaceID := c.Param("id")
+	workspaceID, orgIDValue, _, okWorkspace := s.advisoryWorkspace(c, true)
+	if !okWorkspace {
+		return
+	}
 	ctx := c.Request.Context()
-	role, err := s.store.WorkspaceRole(ctx, workspaceID, userID(c))
-	if err != nil {
-		fail(c, http.StatusForbidden, "forbidden", "You are not a member of this workspace.")
-		return
-	}
-	if role != "owner" && role != "admin" {
-		fail(c, http.StatusForbidden, "forbidden", "Only workspace owners or admins can import advisory records.")
-		return
-	}
-	orgIDValue, err := s.store.WorkspaceOrgID(ctx, workspaceID)
-	if err != nil {
-		fail(c, http.StatusNotFound, "not_found", "Workspace not found.")
-		return
-	}
 	var req struct {
 		Advisories []models.OSVAdvisory `json:"advisories"`
 	}
@@ -451,44 +440,10 @@ func (s *Server) handleImportAdvisories(c *gin.Context) {
 		fail(c, http.StatusBadRequest, "too_many", "At most 500 advisory records can be imported in one request.")
 		return
 	}
-	allowedEcosystems := map[string]bool{"npm": true, "pypi": true, "go": true, "crates.io": true, "rubygems": true}
-	clean := make([]models.OSVAdvisory, 0, len(req.Advisories))
-	for i, a := range req.Advisories {
-		a.AdvisoryID = strings.TrimSpace(a.AdvisoryID)
-		a.Ecosystem = strings.TrimSpace(a.Ecosystem)
-		a.PackageName = strings.TrimSpace(a.PackageName)
-		a.Summary = strings.TrimSpace(a.Summary)
-		a.Severity = strings.ToLower(strings.TrimSpace(a.Severity))
-		a.AffectedVersions = strings.TrimSpace(a.AffectedVersions)
-		a.FixedVersion = strings.TrimSpace(a.FixedVersion)
-		a.Source = strings.TrimSpace(a.Source)
-		if a.PackageName == "" || a.Ecosystem == "" || a.AffectedVersions == "" {
-			fail(c, http.StatusBadRequest, "invalid_advisory", fmt.Sprintf("Advisory %d needs ecosystem, package_name and affected_versions.", i+1))
-			return
-		}
-		if !allowedEcosystems[strings.ToLower(a.Ecosystem)] {
-			fail(c, http.StatusBadRequest, "invalid_advisory", fmt.Sprintf("Advisory %d has unsupported ecosystem %q; use npm, PyPI, Go, crates.io or RubyGems.", i+1, a.Ecosystem))
-			return
-		}
-		if len(a.AdvisoryID) > 80 || len(a.PackageName) > 200 || len(a.Summary) > 600 || len(a.AffectedVersions) > 200 || len(a.FixedVersion) > 120 || len(a.Source) > 80 {
-			fail(c, http.StatusBadRequest, "invalid_advisory", fmt.Sprintf("Advisory %d exceeds the field length limits.", i+1))
-			return
-		}
-		if a.AdvisoryID == "" {
-			a.AdvisoryID = "LOCAL-" + strconv.Itoa(i+1)
-		}
-		switch a.Severity {
-		case "critical", "high", "medium", "low":
-		default:
-			a.Severity = "medium"
-		}
-		if a.Source == "" {
-			a.Source = "osv-import"
-		}
-		if a.Source != "osv-import" && a.Source != "operator-import" {
-			a.Source = "operator-import"
-		}
-		clean = append(clean, a)
+	clean, validationErr := validateAdvisoryRecords(req.Advisories)
+	if validationErr != "" {
+		fail(c, http.StatusBadRequest, "invalid_advisory", validationErr)
+		return
 	}
 	imported, err := s.store.ImportOSVAdvisories(ctx, orgIDValue, userID(c), clean)
 	if err != nil {
@@ -501,6 +456,7 @@ func (s *Server) handleImportAdvisories(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{
 		"imported":        imported,
 		"organization_id": orgIDValue,
+		"workspace":       workspaceID,
 		"imported_at":     platform.Now(),
 		"note":            "Advisory records are stored with their import time and matched deterministically against lockfiles. They are never presented as a live vulnerability feed.",
 	})

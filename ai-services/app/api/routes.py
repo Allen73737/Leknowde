@@ -73,6 +73,7 @@ async def create_embeddings(payload: EmbedRequest) -> EmbedResponse:
 @router.post("/v1/chat", response_model=ChatResponse, tags=["intelligence"],
              dependencies=[Depends(require_internal_token)])
 async def repository_chat(payload: ChatRequest) -> ChatResponse:
+    intent = payload.plan.intent or "general"
     if not payload.evidence:
         return ChatResponse(
             answer="No source evidence matched this question, so I cannot answer it from the repository. "
@@ -81,10 +82,13 @@ async def repository_chat(payload: ChatRequest) -> ChatResponse:
             confidence="insufficient",
             uncertainty="Retrieval returned no evidence. The question may refer to code that is not indexed.",
             grounded=False,
+            followups=[],
+            intent=intent,
         )
 
     system, messages, included = prompts.chat_messages(
-        payload.question, payload.repository, payload.evidence, payload.history
+        payload.question, payload.repository, payload.evidence, payload.history,
+        payload.plan, payload.personalization,
     )
     try:
         result = await chat(system, messages, json_mode=True)
@@ -102,6 +106,16 @@ async def repository_chat(payload: ChatRequest) -> ChatResponse:
         # Only keep citations that map onto evidence we actually supplied.
         included = [item for item in included if item.file_path in {str(c) for c in cited}] or included
         _ = known
+    followups = []
+    for item in _string_list(parsed.get("followups")):
+        cleaned = item.strip().strip("\"'")
+        if not cleaned or len(cleaned) > 160:
+            continue
+        if cleaned.lower() in {f.lower() for f in followups}:
+            continue
+        followups.append(cleaned)
+        if len(followups) >= 4:
+            break
     return ChatResponse(
         answer=answer,
         evidence=included,
@@ -112,6 +126,8 @@ async def repository_chat(payload: ChatRequest) -> ChatResponse:
         tokens_in=result.tokens_in,
         tokens_out=result.tokens_out,
         grounded=bool(included),
+        followups=followups,
+        intent=intent,
     )
 
 

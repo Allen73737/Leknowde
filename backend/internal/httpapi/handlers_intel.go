@@ -13,6 +13,7 @@ import (
 	"github.com/leknowde/platform/backend/internal/aiclient"
 	"github.com/leknowde/platform/backend/internal/analysis"
 	"github.com/leknowde/platform/backend/internal/answer"
+	"github.com/leknowde/platform/backend/internal/assistant"
 	"github.com/leknowde/platform/backend/internal/gitprov"
 	"github.com/leknowde/platform/backend/internal/models"
 	"github.com/leknowde/platform/backend/internal/retrieval"
@@ -69,10 +70,10 @@ func (s *Server) handleHealthReport(c *gin.Context) {
 	ok(c, gin.H{
 		"summary": summary, "findings": findings, "cycles": cycles,
 		"unused_import_candidates": unused,
-		"stats": stats,
-		"trend": trend,
-		"analyzed_at": repo.LastIndexedAt,
-		"parser": repo.ParserMode,
+		"stats":                    stats,
+		"trend":                    trend,
+		"analyzed_at":              repo.LastIndexedAt,
+		"parser":                   repo.ParserMode,
 	})
 }
 
@@ -396,7 +397,7 @@ func (s *Server) handleGenerateDocument(c *gin.Context) {
 
 	doc := models.Document{
 		RepositoryID: repo.ID, Kind: req.Kind, Title: title,
-		Path:  "docs/" + req.Kind + ".md",
+		Path:    "docs/" + req.Kind + ".md",
 		Content: markdown, Status: "draft",
 		SourceFingerprint: analysis.SourceFingerprint(facts),
 		CreatedBy:         userID(c),
@@ -581,57 +582,111 @@ func (s *Server) handleChat(c *gin.Context) {
 		budget = 4000
 	}
 
+	// Personalisation and question planning happen before retrieval so a
+	// follow-up can be rewritten against the conversation history and the
+	// rewritten query can drive hybrid search.
+	prefs, prefErr := s.store.GetAssistantPreferences(ctx, userID(c))
+	if prefErr != nil {
+		prefs = models.AssistantPreferences{Detail: "balanced", Style: "technical"}
+	}
+	userName := strings.TrimSpace(c.GetString("name"))
+	personalization := assistant.Personalize(prefs, userName)
+	profile := s.buildRepositoryProfile(ctx, repo, branch)
+
+	priorMessages, _ := s.store.ListMessages(ctx, convID, 12)
+	if len(priorMessages) > 8 {
+		priorMessages = priorMessages[len(priorMessages)-8:]
+	}
+	historyTurns := []assistant.HistoryTurn{}
+	history := []aiclient.ChatMessage{}
+	for _, m := range priorMessages {
+		if m.Role != "user" && m.Role != "assistant" {
+			continue
+		}
+		historyTurns = append(historyTurns, assistant.HistoryTurn{Role: m.Role, Content: m.Content})
+		history = append(history, aiclient.ChatMessage{Role: m.Role, Content: m.Content})
+	}
+	plan := assistant.PlanQuestion(assistant.PlanInput{
+		Question: req.Question, History: historyTurns, PreferredName: userName, Preferences: prefs,
+	})
+
 	// Retrieval always runs, and is bounded by the requested scope and chunk
 	// budget. Hybrid ranking fuses lexical, vector (neural when configured) and
 	// symbol/path signals with reciprocal-rank fusion.
-	found, err := retrieval.SearchWithOptions(ctx, s.store, repo.ID, branch, req.Question, retrieval.Options{
+	found, err := retrieval.SearchWithOptions(ctx, s.store, repo.ID, branch, plan.Query, retrieval.Options{
 		Limit: 10, Scope: scope.Filter, Budget: budget, Embedder: s.embedder(),
 	})
 	if err != nil {
 		fail(c, http.StatusInternalServerError, "retrieval_failed", "Could not retrieve source evidence.")
 		return
 	}
-	userMessage, _ := s.store.AddMessage(ctx, models.Message{Role: "user", Content: req.Question}, convID)
 
-	history := []aiclient.ChatMessage{}
-	if prior, err := s.store.ListMessages(ctx, convID, 8); err == nil {
-		for _, m := range prior {
-			if m.ID == userMessage.ID {
-				continue
+	// Repository overview/metadata questions are answered from indexed README
+	// content as well as ranked chunks. This is only added when the whole
+	// repository is in scope so an explicit file/module/contract scope is never
+	// widened.
+	wholeRepoScope := scope.Filter.Exact == "" && scope.Filter.Prefix == "" && len(scope.Filter.Paths) == 0 && !scope.Filter.NoMatch
+	if wholeRepoScope && profile.ReadmePath != "" {
+		switch plan.Intent {
+		case assistant.IntentOverview, assistant.IntentRepoMetadata, assistant.IntentOnboarding,
+			assistant.IntentArchitecture, assistant.IntentGeneral:
+			if ev, okEv := s.readmeEvidence(ctx, repo.ID, branch, profile.ReadmePath); okEv {
+				mergeProfileEvidence(&found, ev, 10)
 			}
-			history = append(history, aiclient.ChatMessage{Role: m.Role, Content: m.Content})
 		}
 	}
+
+	userMessage, _ := s.store.AddMessage(ctx, models.Message{Role: "user", Content: req.Question}, convID)
+	_ = userMessage
+
+	symbolNames := []string{}
+	for _, sym := range found.Symbols {
+		name := sym.QualifiedName
+		if name == "" {
+			name = sym.Name
+		}
+		if name != "" {
+			symbolNames = append(symbolNames, name)
+		}
+	}
+	plan.Followups = assistant.SuggestFollowups(plan.Intent, found.Files, symbolNames, repo.FullName)
+
 	evidence := make([]aiclient.EvidenceRef, 0, len(found.Evidence))
 	for _, e := range found.Evidence {
 		evidence = append(evidence, aiclient.EvidenceRef{FilePath: e.FilePath, StartLine: e.StartLine, EndLine: e.EndLine, Symbol: e.Symbol, Snippet: e.Snippet, Reason: e.Reason, Kind: e.Kind})
 	}
-	stats, _ := s.store.RepoStats(ctx, repo.ID, branch)
 
 	base := gin.H{
-		"conversation_id":  convID,
-		"evidence":         found.Evidence,
-		"symbols":          found.Symbols,
-		"files":            found.Files,
-		"strategy":         found.Strategy,
-		"fusion":           found.Fusion,
-		"candidates":       found.Candidates,
-		"budget":           found.Budget,
-		"embedding_mode":   found.EmbeddingMode,
-		"embedding_notice": found.EmbeddingNotice,
-		"vector_model":     found.VectorModel,
-		"scope":            gin.H{"kind": scope.Kind, "label": scope.Label, "notice": scope.Notice},
+		"conversation_id":       convID,
+		"evidence":              found.Evidence,
+		"symbols":               found.Symbols,
+		"files":                 found.Files,
+		"strategy":              found.Strategy,
+		"fusion":                found.Fusion,
+		"candidates":            found.Candidates,
+		"budget":                found.Budget,
+		"embedding_mode":        found.EmbeddingMode,
+		"embedding_notice":      found.EmbeddingNotice,
+		"vector_model":          found.VectorModel,
+		"retrieval_query":       found.Query,
+		"plan":                  plan,
+		"followups":             plan.Followups,
+		"personalization":       personalization,
+		"assistant_preferences": prefs,
+		"repository_profile":    profile,
+		"capabilities":          s.assistantCapabilities(ctx, profile),
+		"scope":                 gin.H{"kind": scope.Kind, "label": scope.Label, "notice": scope.Notice},
 		"what_i_read": gin.H{
-			"kind":                "retrieved indexed source chunks",
-			"scope":               scope.Label,
-			"files":               found.Files,
-			"candidate_chunks":    found.Budget.CandidateChunks,
-			"max_candidate_chunks": found.Budget.MaxCandidateChunks,
-			"evidence_supplied":   found.Budget.EvidenceSupplied,
-			"approx_tokens":       found.Budget.ApproxTokens,
-			"embedding_mode":      found.EmbeddingMode,
+			"kind":                    "retrieved indexed source chunks",
+			"scope":                   scope.Label,
+			"files":                   found.Files,
+			"candidate_chunks":        found.Budget.CandidateChunks,
+			"max_candidate_chunks":    found.Budget.MaxCandidateChunks,
+			"evidence_supplied":       found.Budget.EvidenceSupplied,
+			"approx_tokens":           found.Budget.ApproxTokens,
+			"embedding_mode":          found.EmbeddingMode,
 			"candidate_limit_reached": found.Candidates >= budget,
-			"note":                "Approximate token counts use a character-based estimator, not a tokenizer.",
+			"note":                    "Approximate token counts use a character-based estimator, not a tokenizer.",
 		},
 	}
 	if scope.Notice != "" {
@@ -640,36 +695,55 @@ func (s *Server) handleChat(c *gin.Context) {
 
 	// Deterministic fallback is always built first so a failed or ungrounded
 	// generated answer can be withheld without returning unverified prose.
-	fallback := answer.DeterministicSummary(req.Question, found)
+	rawFallback := answer.DeterministicSummary(plan.Original, found)
+	fallback := assistant.DecorateFallback(rawFallback, plan, profile)
 	if scope.Notice != "" {
-		fallback += "\n\n**Scope notice:** " + scope.Notice
+		// Rendered as a heading so the citation contract only evaluates
+		// substantive prose, matching the validated deterministic summary.
+		fallback += "\n\n#### Scope notice: " + scope.Notice
 	}
-	fallbackContract := answer.Validate(answer.DeterministicSummary(req.Question, found), found.Evidence, "insufficient", len(found.Evidence) > 0)
+	fallbackContract := answer.Validate(rawFallback, found.Evidence, "insufficient", len(found.Evidence) > 0)
 
+	repoContext := aiclient.RepoContext{
+		ID: repo.ID, FullName: repo.FullName, Branch: branch, Language: repo.Language,
+		FileCount: profile.FileCount, SymbolCount: profile.SymbolCount, Languages: profile.Languages,
+		Provider: repo.Provider, Description: repo.Description, HTMLURL: repo.HTMLURL,
+		Visibility: repo.Visibility, PathScope: repo.PathScope, DefaultBranch: repo.DefaultBranch,
+		IndexedCommit: repo.LastIndexedCommit, LastIndexedAt: repo.LastIndexedAt,
+		ReadmePath: profile.ReadmePath, ManifestFiles: profile.ManifestFiles,
+		TopLevelEntries: profile.TopLevelEntries, IsDemo: repo.IsDemo,
+	}
+	chatPlan := aiclient.ChatPlan{
+		Intent: plan.Intent, IntentLabel: plan.IntentLabel, AnswerShape: plan.AnswerShape,
+		Focus: plan.Focus, SubQuestions: plan.SubQuestions, IsFollowUp: plan.IsFollowUp,
+		EvidenceNeeds: plan.EvidenceNeeds,
+	}
+	chatPersonalization := aiclient.ChatPersonalization{
+		UserName: personalization.UserName, Detail: personalization.Detail,
+		Style: personalization.Style, Focus: personalization.Focus,
+	}
 	resp, aiErr := s.ai.Chat(ctx, aiclient.ChatRequest{
-		Question: req.Question,
-		Repository: aiclient.RepoContext{ID: repo.ID, FullName: repo.FullName, Branch: branch, Language: repo.Language,
-			FileCount: stats.Files, SymbolCount: stats.Symbols, Languages: stats.Languages},
-		Evidence: evidence, History: history, Task: req.Task,
+		Question: req.Question, Repository: repoContext, Evidence: evidence, History: history,
+		Task: req.Task, Plan: chatPlan, Personalization: chatPersonalization,
 	})
 
 	if aiErr != nil {
 		// No model is configured. Rather than returning an empty or invented
 		// answer, return the deterministic summary and state its limits.
-		assistant, addErr := s.store.AddMessage(ctx, models.Message{
+		assistantMsg, addErr := s.store.AddMessage(ctx, models.Message{
 			Role: "assistant", Content: fallback, Evidence: found.Evidence,
 			Model:       "deterministic-retrieval",
-			Uncertainty: "Assembled from retrieved source without a language model. It describes what matched, not a reasoned conclusion.",
+			Uncertainty: "Assembled from retrieved source without a language model. It describes what matched and indexed metadata, not a reasoned conclusion.",
 		}, convID)
 		if addErr != nil {
 			s.log.Error("store deterministic message", "error", addErr)
 		}
 		s.store.TouchConversationTitle(ctx, convID, titleFromRequest(req.Question))
-		base["message"] = assistant
+		base["message"] = assistantMsg
 		base["completed"] = false
 		base["mode"] = "retrieval"
 		base["answer"] = fallback
-		base["notice"] = "No AI provider is configured. This is a deterministic retrieval summary built from indexed source; configure GROQ_API_KEY, GEMINI_API_KEY or LITELLM_BASE_URL to enable reasoned answers."
+		base["notice"] = "No AI provider is configured. This is a deterministic retrieval summary built from indexed source and repository metadata; configure GROQ_API_KEY, GEMINI_API_KEY or LITELLM_BASE_URL to enable reasoned answers. " + personalization.Note
 		base["detail"] = aiErr.Error()
 		base["confidence"] = "insufficient"
 		base["grounded"] = false
@@ -684,7 +758,7 @@ func (s *Server) handleChat(c *gin.Context) {
 	contract := answer.Validate(resp.Answer, found.Evidence, resp.Confidence, resp.Grounded)
 	if !contract.Passed || strings.TrimSpace(resp.Answer) == "" {
 		content := fallback + "\n\n**Answer-quality contract:** " + contract.Notice
-		assistant, addErr := s.store.AddMessage(ctx, models.Message{
+		assistantMsg, addErr := s.store.AddMessage(ctx, models.Message{
 			Role: "assistant", Content: content, Evidence: found.Evidence,
 			Model:       "deterministic-retrieval",
 			Uncertainty: "A generated answer was withheld by the answer-quality contract. " + contract.Notice,
@@ -693,7 +767,7 @@ func (s *Server) handleChat(c *gin.Context) {
 			s.log.Error("store withheld assistant message", "error", addErr)
 		}
 		s.store.TouchConversationTitle(ctx, convID, titleFromRequest(req.Question))
-		base["message"] = assistant
+		base["message"] = assistantMsg
 		base["completed"] = false
 		base["mode"] = "insufficient"
 		base["answer"] = content
@@ -711,7 +785,10 @@ func (s *Server) handleChat(c *gin.Context) {
 		return
 	}
 
-	assistant, err := s.store.AddMessage(ctx, models.Message{
+	plan.Followups = combineFollowups(resp.Followups, plan.Followups, 4)
+	base["followups"] = plan.Followups
+	base["plan"] = plan
+	assistantMsg, err := s.store.AddMessage(ctx, models.Message{
 		Role: "assistant", Content: resp.Answer, Evidence: found.Evidence, Uncertainty: resp.Uncertainty,
 		Model: resp.Model, TokensIn: resp.TokensIn, TokensOut: resp.TokensOut,
 	}, convID)
@@ -719,7 +796,7 @@ func (s *Server) handleChat(c *gin.Context) {
 		s.log.Error("store assistant message", "error", err)
 	}
 	s.store.TouchConversationTitle(ctx, convID, titleFromRequest(req.Question))
-	base["message"] = assistant
+	base["message"] = assistantMsg
 	base["answer"] = resp.Answer
 	base["completed"] = true
 	base["mode"] = "generated"
@@ -732,6 +809,34 @@ func (s *Server) handleChat(c *gin.Context) {
 	base["contract"] = contract
 	base["fallback_used"] = false
 	ok(c, base)
+}
+
+func combineFollowups(primary, fallback []string, limit int) []string {
+	if limit <= 0 {
+		limit = 4
+	}
+	out := []string{}
+	seen := map[string]bool{}
+	add := func(list []string) {
+		for _, item := range list {
+			cleaned := strings.TrimSpace(item)
+			if cleaned == "" || len(cleaned) > 160 {
+				continue
+			}
+			key := strings.ToLower(cleaned)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, cleaned)
+			if len(out) >= limit {
+				return
+			}
+		}
+	}
+	add(primary)
+	add(fallback)
+	return out
 }
 
 // ---------------------------------------------------------------------------
@@ -774,17 +879,17 @@ func (s *Server) handlePullRequests(c *gin.Context) {
 }
 
 type prAnalysis struct {
-	Number       int                    `json:"number"`
-	Title        string                 `json:"title"`
-	Files        []gitprov.PullFile     `json:"files"`
-	ChangedPaths []string               `json:"changed_paths"`
-	Modules      []string               `json:"modules"`
-	Impact       []map[string]any       `json:"impact"`
-	Risk         analysis.RiskAssessment `json:"risk"`
-	MissingTests []string               `json:"missing_tests"`
-	Recommendations []string            `json:"review_recommendations"`
-	Evidence     []models.Evidence      `json:"evidence"`
-	Uncertainty  []string               `json:"uncertainty"`
+	Number          int                     `json:"number"`
+	Title           string                  `json:"title"`
+	Files           []gitprov.PullFile      `json:"files"`
+	ChangedPaths    []string                `json:"changed_paths"`
+	Modules         []string                `json:"modules"`
+	Impact          []map[string]any        `json:"impact"`
+	Risk            analysis.RiskAssessment `json:"risk"`
+	MissingTests    []string                `json:"missing_tests"`
+	Recommendations []string                `json:"review_recommendations"`
+	Evidence        []models.Evidence       `json:"evidence"`
+	Uncertainty     []string                `json:"uncertainty"`
 }
 
 func (s *Server) handleAnalyzePR(c *gin.Context) {

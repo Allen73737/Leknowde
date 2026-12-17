@@ -86,10 +86,10 @@ func IsUnavailable(err error) bool {
 // ---------------------------------------------------------------------------
 
 type ServiceStatus struct {
-	Status       string `json:"status"`
-	Parser       string `json:"parser"`
-	Parsers      []string `json:"parsers"`
-	LLM          struct {
+	Status  string   `json:"status"`
+	Parser  string   `json:"parser"`
+	Parsers []string `json:"parsers"`
+	LLM     struct {
 		Configured bool   `json:"configured"`
 		Provider   string `json:"provider"`
 		Model      string `json:"model"`
@@ -137,10 +137,10 @@ type ParseRequest struct {
 }
 
 type ParseResponse struct {
-	Parser     string               `json:"parser"`
+	Parser     string                `json:"parser"`
 	Files      []analysis.ParsedFile `json:"files"`
-	Warnings   []string             `json:"warnings"`
-	DurationMs int                  `json:"duration_ms"`
+	Warnings   []string              `json:"warnings"`
+	DurationMs int                   `json:"duration_ms"`
 }
 
 func (c *Client) Parse(ctx context.Context, files []ParseFileInput) (ParseResponse, error) {
@@ -158,23 +158,54 @@ type ChatMessage struct {
 	Content string `json:"content"`
 }
 
+type ChatPlan struct {
+	Intent        string   `json:"intent"`
+	IntentLabel   string   `json:"intent_label"`
+	AnswerShape   string   `json:"answer_shape"`
+	Focus         []string `json:"focus,omitempty"`
+	SubQuestions  []string `json:"sub_questions,omitempty"`
+	IsFollowUp    bool     `json:"is_follow_up"`
+	EvidenceNeeds []string `json:"evidence_needs,omitempty"`
+}
+
+type ChatPersonalization struct {
+	UserName string `json:"user_name,omitempty"`
+	Detail   string `json:"detail"`
+	Style    string `json:"style"`
+	Focus    string `json:"focus,omitempty"`
+}
+
 type ChatRequest struct {
-	Question     string         `json:"question"`
-	Repository   RepoContext    `json:"repository"`
-	Evidence     []EvidenceRef  `json:"evidence"`
-	History      []ChatMessage  `json:"history"`
-	Task         string         `json:"task"`
-	Instructions string         `json:"instructions"`
+	Question        string              `json:"question"`
+	Repository      RepoContext         `json:"repository"`
+	Evidence        []EvidenceRef       `json:"evidence"`
+	History         []ChatMessage       `json:"history"`
+	Task            string              `json:"task"`
+	Instructions    string              `json:"instructions"`
+	Plan            ChatPlan            `json:"plan"`
+	Personalization ChatPersonalization `json:"personalization"`
 }
 
 type RepoContext struct {
-	ID         string         `json:"id"`
-	FullName   string         `json:"full_name"`
-	Branch     string         `json:"branch"`
-	Language   string         `json:"language"`
-	FileCount  int            `json:"file_count"`
-	SymbolCount int           `json:"symbol_count"`
-	Languages  map[string]int `json:"languages"`
+	ID              string         `json:"id"`
+	FullName        string         `json:"full_name"`
+	Branch          string         `json:"branch"`
+	Language        string         `json:"language"`
+	FileCount       int            `json:"file_count"`
+	SymbolCount     int            `json:"symbol_count"`
+	Languages       map[string]int `json:"languages"`
+	Provider        string         `json:"provider,omitempty"`
+	Description     string         `json:"description,omitempty"`
+	HTMLURL         string         `json:"html_url,omitempty"`
+	Visibility      string         `json:"visibility,omitempty"`
+	PathScope       string         `json:"path_scope,omitempty"`
+	DefaultBranch   string         `json:"default_branch,omitempty"`
+	IndexedCommit   string         `json:"indexed_commit,omitempty"`
+	LastIndexedAt   string         `json:"last_indexed_at,omitempty"`
+	ReadmePath      string         `json:"readme_path,omitempty"`
+	ManifestFiles   []string       `json:"manifest_files,omitempty"`
+	TopLevelEntries []string       `json:"top_level_entries,omitempty"`
+	IsDemo          bool           `json:"is_demo"`
 }
 
 type EvidenceRef struct {
@@ -197,6 +228,8 @@ type ChatResponse struct {
 	TokensIn    int           `json:"tokens_in"`
 	TokensOut   int           `json:"tokens_out"`
 	Grounded    bool          `json:"grounded"`
+	Followups   []string      `json:"followups"`
+	Intent      string        `json:"intent"`
 }
 
 func (c *Client) Chat(ctx context.Context, req ChatRequest) (ChatResponse, error) {
@@ -229,17 +262,17 @@ type ImpactSeed struct {
 }
 
 type ImpactNarrative struct {
-	Summary            string   `json:"summary"`
-	RiskLevel          string   `json:"risk_level"`
-	RiskRationale      string   `json:"risk_rationale"`
-	ImplementationPlan []string `json:"implementation_plan"`
+	Summary             string   `json:"summary"`
+	RiskLevel           string   `json:"risk_level"`
+	RiskRationale       string   `json:"risk_rationale"`
+	ImplementationPlan  []string `json:"implementation_plan"`
 	TestRecommendations []string `json:"test_recommendations"`
-	Rollback           []string `json:"rollback_considerations"`
-	Documentation      []string `json:"documentation_updates"`
-	Uncertainty        string   `json:"uncertainty"`
-	Model              string   `json:"model"`
-	Confidence         string   `json:"confidence"`
-	Provider           string   `json:"provider"`
+	Rollback            []string `json:"rollback_considerations"`
+	Documentation       []string `json:"documentation_updates"`
+	Uncertainty         string   `json:"uncertainty"`
+	Model               string   `json:"model"`
+	Confidence          string   `json:"confidence"`
+	Provider            string   `json:"provider"`
 }
 
 func (c *Client) ImpactNarrative(ctx context.Context, req ImpactRequest) (ImpactNarrative, error) {
@@ -261,24 +294,24 @@ type DocRequest struct {
 }
 
 type DocFacts struct {
-	EntryPoints []string          `json:"entry_points"`
-	Modules     []string          `json:"modules"`
-	Endpoints   []string          `json:"endpoints"`
-	Entities    []string          `json:"entities"`
-	Languages   map[string]int    `json:"languages"`
-	Stats       map[string]int    `json:"stats"`
-	Symbols     []string          `json:"symbols"`
-	Tests       []string          `json:"tests"`
-	PackageJSON []string          `json:"packages"`
+	EntryPoints []string       `json:"entry_points"`
+	Modules     []string       `json:"modules"`
+	Endpoints   []string       `json:"endpoints"`
+	Entities    []string       `json:"entities"`
+	Languages   map[string]int `json:"languages"`
+	Stats       map[string]int `json:"stats"`
+	Symbols     []string       `json:"symbols"`
+	Tests       []string       `json:"tests"`
+	PackageJSON []string       `json:"packages"`
 }
 
 type DocResponse struct {
-	Title    string `json:"title"`
-	Markdown string `json:"markdown"`
-	Model    string `json:"model"`
-	Provider string `json:"provider"`
-	Generated bool  `json:"generated"`
-	Note     string `json:"note"`
+	Title     string `json:"title"`
+	Markdown  string `json:"markdown"`
+	Model     string `json:"model"`
+	Provider  string `json:"provider"`
+	Generated bool   `json:"generated"`
+	Note      string `json:"note"`
 }
 
 func (c *Client) GenerateDoc(ctx context.Context, req DocRequest) (DocResponse, error) {

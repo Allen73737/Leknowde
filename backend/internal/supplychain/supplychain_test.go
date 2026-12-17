@@ -227,6 +227,58 @@ func TestCycloneDXExports(t *testing.T) {
 	}
 }
 
+func TestManifestReportsRecordParseErrorsAndNoDeps(t *testing.T) {
+	files := []Source{
+		{Path: "package-lock.json", Content: "{not valid json"},
+		{Path: "web/requirements.txt", Content: "requests==2.31.0\nflask==3.0.0\n"},
+		{Path: "empty/yarn.lock", Content: "# yarn lockfile v1\n"},
+		{Path: "notes.txt", Content: "not a manifest"},
+	}
+	inv := BuildInventory(files)
+	if len(inv.ManifestReports) != 3 {
+		t.Fatalf("expected 3 manifest reports, got %d: %+v", len(inv.ManifestReports), inv.ManifestReports)
+	}
+	byPath := map[string]ManifestReport{}
+	for _, r := range inv.ManifestReports {
+		byPath[r.Path] = r
+	}
+	if r := byPath["package-lock.json"]; r.Status != "parse_error" || r.Warning == "" || r.Dependencies != 0 {
+		t.Errorf("malformed package-lock should be a parse error: %+v", r)
+	}
+	if r := byPath["web/requirements.txt"]; r.Status != "parsed" || r.Dependencies != 2 || r.Kind != "requirements.txt" {
+		t.Errorf("requirements report wrong: %+v", r)
+	}
+	if r := byPath["empty/yarn.lock"]; r.Status != "parsed_no_dependencies" || r.Warning == "" {
+		t.Errorf("empty yarn.lock should report no pinned dependencies: %+v", r)
+	}
+	if _, ok := byPath["notes.txt"]; ok {
+		t.Errorf("non-manifest file must not appear in manifest reports")
+	}
+
+	raw, err := inv.CycloneDXJSON(BOMOptions{Name: "acme/app", Version: "main", Timestamp: "2026-01-01T00:00:00Z"})
+	if err != nil {
+		t.Fatalf("bom: %v", err)
+	}
+	var bom struct {
+		Properties []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &bom); err != nil {
+		t.Fatalf("decode bom: %v", err)
+	}
+	foundReports := false
+	for _, p := range bom.Properties {
+		if p.Name == "leknowde:manifest_reports" && strings.Contains(p.Value, "parse_error") {
+			foundReports = true
+		}
+	}
+	if !foundReports {
+		t.Errorf("SBOM must carry manifest reports including parse errors: %+v", bom.Properties)
+	}
+}
+
 func containsString(list []string, v string) bool {
 	for _, s := range list {
 		if s == v {

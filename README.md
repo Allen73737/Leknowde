@@ -93,12 +93,12 @@ PostgreSQL notes and reverse-proxy guidance.
 ## What is implemented
 
 All of the following was exercised in a real browser session against the
-running stack, with zero page errors, plus a 136-assertion API smoke test and an
-eleven-test Playwright interaction suite. Features added in the depth increment
-(hybrid retrieval, scoped answers, SBOM/licence inventory, pattern-based risk
-scan and monorepo path scoping) were verified through that smoke suite and unit
-tests; their new interface panels type-check and build, and were not
-click-through tested in Playwright in that increment.
+running stack, with zero page errors, plus a 176-assertion API smoke test and a
+fifteen-test Playwright suite. The depth increment (hybrid retrieval, scoped
+answers, SBOM/licence inventory, pattern-based risk scan and monorepo path
+scoping) and the assistant/roadmap increment (planning, personalisation,
+advisory management, SARIF/CI exports and manifest diagnostics) are covered by
+the smoke suite, unit tests and the new browser depth specs.
 
 ### Public site
 - `/` — product narrative, live evidence/citation treatment, graph context.
@@ -176,15 +176,42 @@ click-through tested in Playwright in that increment.
   returns a deterministic summary with an `insufficient` confidence notice.
   The panel shows the contract result, citations, scope, retrieval budget and
   "What I read".
+- Assistant planning and personalisation (`internal/assistant`): a
+  deterministic planner classifies each question into one of fifteen intents
+  (for example repository overview/metadata, code location, change impact,
+  architecture, dependencies, risk, onboarding), extracts focus identifiers,
+  routes and files, rewrites short follow-ups against recent conversation
+  history, and expands the retrieval query with intent hints and the user's
+  saved focus. Users can save answer detail (concise/balanced/thorough),
+  communication style (technical/mentor/executive) and a focus note (up to 400
+  characters); these adjust tone and emphasis only and never relax the citation
+  contract. Responses expose `plan`, `followups`, `personalization`,
+  `assistant_preferences`, `repository_profile`, `capabilities` and
+  `retrieval_query`. A repository profile is built from the indexed record and
+  file list (README path, manifests, top-level entries, languages, commit, demo
+  flag), and README content is merged as evidence only for whole-repository
+  overview/metadata/onboarding/architecture/general questions. The capabilities
+  panel states honestly that no live GitHub metrics (stars, forks, issues,
+  contributors) are stored or fetched, and that without a configured model the
+  assistant returns deterministic evidence summaries instead of generated prose.
 - Dependencies, supply chain and risk: CycloneDX 1.5 SBOM JSON/XML downloads
   built deterministically from indexed lockfiles and manifests; licence
-  inventory with UNKNOWN for undeclared metadata (never guessed); a
-  template-free readable PDF export of the inventory and risk scan; and a
-  pattern-based risk scan (secret patterns with redaction, entropy checks,
-  dangerous constructs, and exact matching against operator-imported advisory
-  records) clearly labelled as pattern-based, not full SAST. Workspace owners
-  and admins can import up to 500 dated advisory records in one request, list
-  them with import timestamps and export them.
+  inventory with UNKNOWN for undeclared metadata (never guessed); per-manifest
+  parser diagnostics (`parsed`, `parse_error`, `parsed_no_dependencies`) shown
+  in the console, `/licenses` and SBOM properties; a template-free readable
+  PDF export of the inventory and risk scan; and a pattern-based risk scan
+  (secret patterns with redaction, entropy checks, dangerous constructs, and
+  exact matching against operator-imported advisory records) clearly labelled
+  as pattern-based, not full SAST. Workspace owners and admins can import up to
+  500 dated advisory records in one request, replace the full set
+  transactionally, delete individual records, inspect the change history
+  (`import`/`replace`/`delete`) and view the accepted format; records retain
+  their import timestamp and source and are never presented as a live feed.
+  Pattern-risk findings and guardrail runs export as SARIF 2.1.0 or CI JSON
+  (`/repositories/:id/risk/export?format=sarif|json`,
+  `/repositories/:id/policies/:policyID/runs/:runID/export?format=sarif|json`,
+  and `POST /repositories/:id/check?format=sarif|json` for ad-hoc checks);
+  risk exports preserve the `not_full_sast` label, notice and limitations.
 - Onboarding plan: 7 deterministic steps with exercises and browser-local
   progress.
 - Digital twin: queryable static graph projection with node-kind statistics and
@@ -209,7 +236,8 @@ click-through tested in Playwright in that increment.
   `?base=` and `?head=` open a comparison. The console updates the query string
   with `history.replaceState`, so no route round trip is needed and links
   survive reloads.
-- Exports: policy JSON, a PDF of the run result, and a copyable CI command.
+- Exports: policy JSON, a PDF of the run result, a copyable CI command, and
+  SARIF 2.1.0 / CI JSON downloads of each stored run.
 - Licence rules: `license_allow` and `license_deny` patterns are part of the
   same policy document consumed by the console, API and CLI. Matching is
   case-insensitive with a trailing `*` wildcard; a denied licence produces a
@@ -246,11 +274,11 @@ samples/                 sample requests/payloads
 # API end-to-end (starts its own account, indexes the demo, removes it after)
 cd backend
 powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1
-# => SMOKE_OK checks=136
+# => SMOKE_OK checks=176
 
 # Intelligence service
 cd ai-services
-.\.venv\Scripts\python -m pytest -q          # 11 passed
+.\.venv\Scripts\python -m pytest -q          # 13 passed
 
 # Type checking and production build
 cd frontend
@@ -262,8 +290,10 @@ npm run test:e2e:install
 $env:LK_E2E_EMAIL="you@example.com"
 $env:LK_E2E_PASSWORD="..."
 $env:LK_E2E_REPO_ID="00000000-0000-0000-0000-000000000000"
+# Or create a disposable account, demo repository, guardrail run and manifest
+# archive in one step: python backend/scripts/seed_e2e.py --base http://localhost:8080/api/v1
 # Budgets are per signed-in session, so the suite runs on the default limit.
-npm run test:e2e                        # 11 passed
+npm run test:e2e                        # 15 passed
 ```
 
 Last full run in this environment:
@@ -271,15 +301,16 @@ Last full run in this environment:
 | Check | Result |
 | --- | --- |
 | `go build ./...` | pass |
-| `go vet ./...` | pass |
-| `go test ./...` | pass (includes archive, store, HTTP API, answer-contract, retrieval, risk, supply-chain and licence-policy tests) |
-| `backend/scripts/smoke.ps1` | `SMOKE_OK checks=136` |
-| Depth increment (live API, fresh SQLite) | pass: hybrid search metadata; scoped chat for repo/file/module/contract and a matching-nothing scope; contract failure on no evidence; scoped archive upload; relative paths and stale-file pruning after re-scope; SBOM JSON/XML and 404 without manifests; licence inventory with UNKNOWN; pattern scan with redaction; advisory import/list/export and deterministic matching; licence allow/deny policy runs; scope traversal rejection |
-| `pytest` (ai-services) | 11 passed |
+| `go vet` (changed packages) | pass |
+| `go test ./...` | pass (includes archive, store, HTTP API, answer-contract, retrieval, risk, supply-chain, licence-policy and assistant planner tests) |
+| `backend/scripts/smoke.ps1` | `SMOKE_OK checks=176` |
+| Depth + assistant increment (live API, fresh SQLite) | pass: assistant capabilities/profile before first question, saved personalisation and plan metadata, follow-up suggestions, citation contract and withheld generated answers, advisory import/replace/delete/history/format, SARIF 2.1.0 and CI JSON exports for risk, stored policy runs and ad-hoc checks, manifest parser diagnostics, PDF exports |
+| `backend/scripts/seed_e2e.py` | pass against the live API (disposable account, demo repo, guardrail run, manifest archive, env file) |
+| `pytest` (ai-services) | 13 passed |
 | `npm run typecheck` | pass |
-| `npm run build` | pass (production build) |
+| `npm run build` | pass (production build, `--turbopack`) |
 | Local archive upload (live API, SQLite) | pass: ZIP and TAR.GZ create/replace, traversal rejection, 401/403, entry and expansion caps, delete cleanup |
-| `npx playwright test` | 11 passed (Chromium, live stack) |
+| `npx playwright test` | 15 passed (Chromium, live stack; interactions, mobile and new depth specs) |
 | Browser smoke (Chrome, live stack) | pass, 0 page errors |
 
 ---
@@ -337,6 +368,31 @@ downloads, licence inventory with UNKNOWN declarations, pattern-based scan
 redaction, advisory import/list/export with deterministic matching, licence
 allow/deny policy violations and scope traversal rejection. Details and
 remaining gaps are in `documentation/delivery-report.md` §2.6.
+
+The assistant and roadmap increment (migration `0011`: assistant preferences,
+advisory management history, SARIF/CI exports) was built and exercised on
+2026-12-18 against a fresh SQLite database. `go build ./...`, batched
+`go vet`, `go test ./...`, `npx tsc --noEmit` and `next build --turbopack`
+pass; the smoke suite reports `SMOKE_OK checks=176`, pytest reports 13 passed,
+and the Playwright suite reports 15 passed (including four new depth specs).
+The assistant now exposes its capabilities and indexed repository profile
+before the first question, saves per-user detail/style/focus preferences,
+plans questions across 15 deterministic intents with follow-up rewriting and
+suggested follow-ups, keeps the citation contract even when a model reply is
+withheld, and reports honestly when no model or embedding provider is
+configured. Advisory records can be replaced or deleted and keep an
+organisation-scoped history; pattern-risk scans, stored guardrail runs and
+ad-hoc checks export SARIF 2.1.0 and CI JSON with the "pattern-based scan"
+label; receipts retain per-manifest parser diagnostics; and manifests are no
+longer silently dropped when malformed. Details and remaining gaps are in
+`documentation/delivery-report.md` §2.7.
+
+Not verified for this increment: live answers generated by a configured LLM
+provider and neural embeddings (no model credentials were present; the
+deterministic/lexical paths, injected tests and mock paths ran), live GitHub
+metrics such as stars/forks/issues (not stored or fetched — the assistant says
+so), PostgreSQL, and a GitHub-hosted CI run (the workflow file now includes
+smoke and seeded Playwright jobs but has not been executed from GitHub here).
 
 Not implemented in this build:
 

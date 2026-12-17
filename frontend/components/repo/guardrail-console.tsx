@@ -1341,6 +1341,20 @@ function RunResult({
             <Button type="button" size="sm" variant="outline" onClick={onCopyLink}>
               <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy link
             </Button>
+            <a
+              href={`/api/lk/repositories/${repositoryID}/policies/${run.policy_id}/runs/${run.id}/export?format=sarif`}
+              className="press inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line bg-raised px-2.5 text-[0.8125rem] font-medium text-ink transition-colors duration-150 hover:border-line-strong"
+              title="Download this stored run as SARIF 2.1.0"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" /> SARIF
+            </a>
+            <a
+              href={`/api/lk/repositories/${repositoryID}/policies/${run.policy_id}/runs/${run.id}/export?format=json`}
+              className="press inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-line bg-raised px-2.5 text-[0.8125rem] font-medium text-ink transition-colors duration-150 hover:border-line-strong"
+              title="Download this stored run as CI JSON"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" /> CI JSON
+            </a>
             <Button type="button" size="sm" variant="outline" loading={busy} onClick={onExport}>
               <FileDown className="h-3.5 w-3.5" aria-hidden="true" /> Export PDF
             </Button>

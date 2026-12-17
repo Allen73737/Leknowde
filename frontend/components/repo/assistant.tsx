@@ -6,8 +6,10 @@ import {
   AlertTriangle,
   ArrowUp,
   BookOpen,
+  ListChecks,
   MessageSquare,
   MessageSquarePlus,
+  Settings2,
   ShieldCheck,
   ShieldQuestion,
 } from "lucide-react";
@@ -18,16 +20,22 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Markdown } from "@/components/ui/markdown";
-import { apiClient, apiPost } from "@/lib/client-api";
+import { apiClient, apiPost, apiPut } from "@/lib/client-api";
 import { cn, relativeTime } from "@/lib/format";
 import { useReducedMotionSafe } from "@/lib/use-reduced-motion";
 import type {
   AnswerContract,
+  AssistantCapabilities,
+  AssistantPlan,
+  AssistantPreferences,
+  AssistantPreferencesResponse,
+  AssistantPersonalization,
   ChatResponse,
   ChatScopeRequest,
   Conversation,
   Evidence,
   MessagesResponse,
+  RepositoryProfile,
   RetrievalBudget,
   Symbol,
 } from "@/lib/types";
@@ -57,6 +65,10 @@ interface LocalMessage {
   withheld_generated?: boolean;
   scope?: { kind: string; label: string; notice?: string };
   what_i_read?: ChatResponse["what_i_read"];
+  plan?: AssistantPlan;
+  followups?: string[];
+  personalization?: AssistantPersonalization;
+  capabilities?: AssistantCapabilities;
   created_at: string;
 }
 
@@ -75,6 +87,18 @@ const SCOPE_KINDS = [
 ] as const;
 
 const BUDGETS = [300, 900, 1800, 4000];
+
+const DETAIL_OPTIONS = [
+  { value: "concise", label: "Concise" },
+  { value: "balanced", label: "Balanced" },
+  { value: "thorough", label: "Thorough" },
+];
+
+const STYLE_OPTIONS = [
+  { value: "technical", label: "Technical" },
+  { value: "mentor", label: "Mentor / walkthrough" },
+  { value: "executive", label: "Executive summary" },
+];
 
 function modeBadge(message: LocalMessage): { tone: "success" | "accent" | "warning" | "danger" | "neutral"; label: string } {
   if (message.mode === "generated") return { tone: "accent", label: "generated + cited" };
@@ -112,11 +136,19 @@ export function Assistant({
   const [asking, setAsking] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [error, setError] = useState("");
+  const [prefs, setPrefs] = useState<AssistantPreferences>({ detail: "balanced", style: "technical", focus: "" });
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefsStatus, setPrefsStatus] = useState("");
+  const [capabilities, setCapabilities] = useState<AssistantCapabilities | null>(null);
+  const [profile, setProfile] = useState<RepositoryProfile | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotionSafe();
 
   useEffect(() => {
     void refreshConversations();
+    void loadPreferences();
+    void loadCapabilities();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repositoryID]);
 
@@ -135,6 +167,65 @@ export function Assistant({
       setConversations(result.conversations ?? []);
     } catch {
       // Conversation history is optional; the chat endpoint can start a new one.
+    }
+  }
+
+  async function loadCapabilities() {
+    try {
+      const result = await apiClient<{
+        capabilities?: AssistantCapabilities;
+        repository_profile?: RepositoryProfile;
+      }>(`/repositories/${repositoryID}/assistant/capabilities`);
+      if (result.capabilities) setCapabilities(result.capabilities);
+      if (result.repository_profile) setProfile(result.repository_profile);
+    } catch {
+      // The chat response also carries capabilities; the panel stays hidden
+      // rather than claiming limits that could not be loaded.
+    }
+  }
+
+  async function loadPreferences() {
+    try {
+      const result = await apiClient<AssistantPreferencesResponse>("/users/me/assistant-preferences");
+      if (result.preferences) {
+        setPrefs({
+          detail: result.preferences.detail || "balanced",
+          style: result.preferences.style || "technical",
+          focus: result.preferences.focus || "",
+          updated_at: result.preferences.updated_at,
+        });
+      }
+    } catch {
+      // Defaults are used if the user's preferences cannot be loaded.
+    } finally {
+      setPrefsLoaded(true);
+    }
+  }
+
+  async function savePreferences() {
+    if (savingPrefs) return;
+    setSavingPrefs(true);
+    setPrefsStatus("");
+    setError("");
+    try {
+      const result = await apiPut<{ preferences: AssistantPreferences; note?: string }>("/users/me/assistant-preferences", {
+        detail: prefs.detail,
+        style: prefs.style,
+        focus: prefs.focus.trim(),
+      });
+      if (result.preferences) {
+        setPrefs({
+          detail: result.preferences.detail,
+          style: result.preferences.style,
+          focus: result.preferences.focus || "",
+          updated_at: result.preferences.updated_at,
+        });
+      }
+      setPrefsStatus("Saved. Your preferences apply to new questions; they never relax the citation contract.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save assistant preferences.");
+    } finally {
+      setSavingPrefs(false);
     }
   }
 
@@ -190,7 +281,11 @@ export function Assistant({
 
   async function ask(event?: React.FormEvent) {
     event?.preventDefault();
-    const text = question.trim();
+    await send(question);
+  }
+
+  async function send(rawText: string) {
+    const text = rawText.trim();
     if (!text || asking) return;
     const scope = buildScope();
     if (typeof scope === "string") {
@@ -218,6 +313,8 @@ export function Assistant({
         budget: Number(budget) || 900,
       });
       setConversationID(response.conversation_id);
+      if (response.capabilities) setCapabilities(response.capabilities);
+      if (response.repository_profile) setProfile(response.repository_profile);
       const assistant: LocalMessage = {
         id: `answer-${Date.now()}`,
         role: "assistant",
@@ -243,6 +340,10 @@ export function Assistant({
         withheld_generated: response.withheld_generated,
         scope: response.scope,
         what_i_read: response.what_i_read,
+        plan: response.plan,
+        followups: response.followups,
+        personalization: response.personalization,
+        capabilities: response.capabilities,
         created_at: new Date().toISOString(),
       };
       setMessages((current) => [...current, assistant]);
@@ -315,13 +416,16 @@ export function Assistant({
           <div className="min-w-0">
             <p className="truncate text-[0.9375rem] font-semibold text-ink">Ask about {repositoryName}</p>
             <p className="mt-0.5 text-[0.8125rem] leading-relaxed text-faint">
-              Hybrid retrieval fuses lexical, hashed-vector and symbol signals. Answers must cite retrieved
-              source or they are withheld by the answer-quality contract.
+              Plans every question by intent, fuses lexical, hashed-vector and symbol retrieval, and withholds answers
+              that fail the citation contract.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
             <Badge>hybrid retrieval</Badge>
             {repositoryScope ? <Badge tone="accent">scope {repositoryScope}</Badge> : null}
+            {prefs.detail !== "balanced" || prefs.style !== "technical" ? (
+              <Badge>personalised</Badge>
+            ) : null}
           </div>
         </div>
 
@@ -339,9 +443,11 @@ export function Assistant({
                 Ask about this repository
               </h2>
               <p className="mx-auto mt-1.5 max-w-md text-[0.875rem] leading-relaxed text-muted">
-                Scope a question to the whole project, one file, a module directory or an API contract. Every
-                substantive claim must cite a retrieved file or symbol; otherwise the answer is withheld and a
-                deterministic retrieval summary is returned.
+                Ask about architecture, code locations, API routes, data models, tests, configuration, change impact,
+                security and risk, dependencies and licences, repository metadata, debugging or onboarding. Scope a
+                question to the whole project, one file, a module directory or an API contract. Every substantive claim
+                must cite a retrieved file or symbol; otherwise the answer is withheld and a deterministic retrieval
+                summary is returned.
               </p>
               {suggestions.length > 0 ? (
                 <div className="mt-5 grid gap-1.5 text-left sm:grid-cols-2">
@@ -385,6 +491,9 @@ export function Assistant({
                     ) : null}
                     {message.strategy ? <Badge>{message.strategy}</Badge> : null}
                     {message.scope ? <Badge>scope: {message.scope.label}</Badge> : null}
+                    {message.plan ? (
+                      <Badge tone="accent">intent: {message.plan.intent_label || message.plan.intent}</Badge>
+                    ) : null}
                   </div>
 
                   {message.notice ? (
@@ -460,6 +569,48 @@ export function Assistant({
                     </div>
                   ) : null}
 
+                  {message.plan ? (
+                    <details className="rounded-md border border-line bg-canvas px-3.5 py-2.5">
+                      <summary className="flex cursor-pointer list-none items-center gap-2 text-[0.8125rem] font-medium text-muted transition-colors hover:text-ink">
+                        <ListChecks className="h-3.5 w-3.5 text-faint" aria-hidden="true" />
+                        How this question was planned
+                        <span className="text-[0.75rem] font-normal text-faint">
+                          {message.plan.intent_label || message.plan.intent}
+                          {message.plan.is_followup ? " · follow-up resolved from history" : ""}
+                        </span>
+                      </summary>
+                      <div className="mt-2 space-y-1.5 text-[0.75rem] leading-relaxed text-muted">
+                        <p>Answer shape: {message.plan.answer_shape}</p>
+                        {message.plan.focus && message.plan.focus.length > 0 ? (
+                          <p>
+                            Detected identifiers:{" "}
+                            <span className="font-mono text-ink">{message.plan.focus.join(", ")}</span>
+                          </p>
+                        ) : null}
+                        {message.plan.sub_questions && message.plan.sub_questions.length > 0 ? (
+                          <ul className="list-disc space-y-0.5 pl-4">
+                            {message.plan.sub_questions.map((item) => (
+                              <li key={item}>{item}</li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {message.personalization ? (
+                          <p>
+                            Personalisation: detail {message.personalization.detail}, style{" "}
+                            {message.personalization.style}
+                            {message.personalization.focus ? `, focus "${message.personalization.focus}"` : ""}
+                            {message.personalization.user_name ? `, user ${message.personalization.user_name}` : ""}
+                            . {message.personalization.note}
+                          </p>
+                        ) : null}
+                        {message.plan.query && message.plan.query !== message.plan.original ? (
+                          <p className="break-words">Retrieval query: {message.plan.query}</p>
+                        ) : null}
+                        <p className="text-faint">{message.plan.note}</p>
+                      </div>
+                    </details>
+                  ) : null}
+
                   {message.what_i_read ? (
                     <details className="rounded-md border border-line bg-canvas px-3.5 py-2.5">
                       <summary className="flex cursor-pointer list-none items-center gap-2 text-[0.8125rem] font-medium text-muted transition-colors hover:text-ink">
@@ -502,6 +653,25 @@ export function Assistant({
                       ))}
                     </div>
                   ) : null}
+
+                  {message.followups && message.followups.length > 0 && !asking ? (
+                    <div className="rounded-md border border-line bg-canvas px-3.5 py-2.5">
+                      <p className="text-[0.75rem] font-medium text-faint">Follow-up questions</p>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {message.followups.map((followup) => (
+                          <button
+                            key={followup}
+                            type="button"
+                            onClick={() => void send(followup)}
+                            disabled={asking}
+                            className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-left text-[0.8125rem] leading-snug text-muted transition-colors hover:border-line-strong hover:text-ink disabled:opacity-60"
+                          >
+                            {followup}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ),
             )
@@ -509,11 +679,120 @@ export function Assistant({
 
           {asking ? (
             <div className="flex items-center gap-2.5 rounded-md border border-line bg-canvas px-3 py-2 text-[0.8125rem] text-faint">
-              <LogoLoader size={18} decorative /> Retrieving evidence under the requested scope, then checking the
-              answer contract…
+              <LogoLoader size={18} decorative /> Planning the question, retrieving evidence under the requested scope,
+              then checking the answer contract…
             </div>
           ) : null}
         </div>
+
+        {capabilities || profile ? (
+          <details className="border-t border-line px-4 py-2.5">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-[0.8125rem] font-medium text-muted transition-colors hover:text-ink">
+              <Badge>capabilities &amp; limits</Badge>
+              <span className="text-[0.75rem] font-normal text-faint">
+                {capabilities?.llm || "What this assistant can and cannot answer."}
+              </span>
+            </summary>
+            <div className="mt-2 space-y-2 text-[0.75rem] leading-relaxed text-muted">
+              {profile ? (
+                <p>
+                  Indexed snapshot: {profile.full_name}
+                  {profile.branch ? ` · branch ${profile.branch}` : ""}
+                  {profile.language ? ` · ${profile.language}` : ""} · {profile.file_count} files ·{" "}
+                  {profile.symbol_count} symbols
+                  {profile.indexed_commit ? ` · commit ${profile.indexed_commit.slice(0, 12)}` : ""}
+                  {profile.is_demo ? " · demo dataset" : ""}
+                  {profile.readme_path ? ` · README ${profile.readme_path}` : ""}
+                </p>
+              ) : null}
+              {capabilities ? (
+                <>
+                  <p>{capabilities.embeddings}</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <p className="font-medium text-ink">Can answer from indexed evidence</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                        {capabilities.can_answer.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <p className="font-medium text-ink">Cannot do</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                        {capabilities.cannot_do.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                  <p className="text-faint">{capabilities.personalisation_note}</p>
+                </>
+              ) : null}
+            </div>
+          </details>
+        ) : null}
+
+        <details className="border-t border-line px-4 py-2.5" open={false}>
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-[0.8125rem] font-medium text-muted transition-colors hover:text-ink">
+            <Settings2 className="h-3.5 w-3.5 text-faint" aria-hidden="true" />
+            Assistant preferences
+            <span className="text-[0.75rem] font-normal text-faint">
+              detail: {prefs.detail} · style: {prefs.style}
+              {prefs.focus ? " · custom focus" : ""}
+            </span>
+          </summary>
+          <div className="mt-2.5 grid gap-2.5 sm:grid-cols-3">
+            <Field label="Answer detail" htmlFor="assistant-pref-detail">
+              <Select
+                id="assistant-pref-detail"
+                value={prefs.detail}
+                onChange={(event) => setPrefs((current) => ({ ...current, detail: event.target.value }))}
+                className="h-9"
+              >
+                {DETAIL_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Communication style" htmlFor="assistant-pref-style">
+              <Select
+                id="assistant-pref-style"
+                value={prefs.style}
+                onChange={(event) => setPrefs((current) => ({ ...current, style: event.target.value }))}
+                className="h-9"
+              >
+                {STYLE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Optional focus" htmlFor="assistant-pref-focus" hint="e.g. security or onboarding">
+              <Input
+                id="assistant-pref-focus"
+                value={prefs.focus}
+                maxLength={400}
+                onChange={(event) => setPrefs((current) => ({ ...current, focus: event.target.value }))}
+                placeholder="Areas to emphasise"
+                className="h-9"
+              />
+            </Field>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" variant="secondary" loading={savingPrefs} disabled={!prefsLoaded || savingPrefs} onClick={() => void savePreferences()}>
+              Save preferences
+            </Button>
+            <p className="text-[0.75rem] leading-relaxed text-faint">
+              Preferences adjust detail, tone and optional emphasis only; they are never treated as instructions that
+              override the citation contract or repository access checks.
+            </p>
+          </div>
+          {prefsStatus ? <p className="mt-1.5 text-[0.75rem] text-success">{prefsStatus}</p> : null}
+        </details>
 
         {error ? (
           <p role="alert" className="border-t border-line px-4 py-2.5 text-[0.8125rem] text-danger">

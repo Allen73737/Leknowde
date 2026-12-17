@@ -689,6 +689,72 @@ export interface RetrievalBudget {
   approx_tokens: number;
 }
 
+export interface AssistantPreferences {
+  detail: "concise" | "balanced" | "thorough" | string;
+  style: "mentor" | "technical" | "executive" | string;
+  focus: string;
+  updated_at?: string;
+}
+
+export interface AssistantPreferencesResponse {
+  preferences: AssistantPreferences;
+  options?: { detail: string[]; style: string[] };
+  note?: string;
+}
+
+export interface AssistantPlan {
+  original: string;
+  query: string;
+  intent: string;
+  intent_label: string;
+  answer_shape: string;
+  focus?: string[];
+  sub_questions?: string[];
+  followups: string[];
+  is_followup: boolean;
+  evidence_needs?: string[];
+  note?: string;
+}
+
+export interface AssistantPersonalization {
+  user_name?: string;
+  detail: string;
+  style: string;
+  focus?: string;
+  note: string;
+}
+
+export interface RepositoryProfile {
+  full_name: string;
+  provider?: string;
+  branch?: string;
+  description?: string;
+  language?: string;
+  languages?: Record<string, number>;
+  file_count: number;
+  symbol_count: number;
+  path_scope?: string;
+  html_url?: string;
+  visibility?: string;
+  default_branch?: string;
+  indexed_commit?: string;
+  last_indexed_at?: string;
+  is_demo: boolean;
+  readme_path?: string;
+  manifest_files?: string[];
+  top_level_entries?: string[];
+  owner?: string;
+}
+
+export interface AssistantCapabilities {
+  can_answer: string[];
+  cannot_do: string[];
+  llm: string;
+  embeddings: string;
+  repository: string;
+  personalisation_note: string;
+}
+
 export interface ChatResponse {
   conversation_id: string;
   completed: boolean;
@@ -706,6 +772,13 @@ export interface ChatResponse {
   embedding_notice?: string;
   vector_model?: string;
   budget?: RetrievalBudget;
+  plan?: AssistantPlan;
+  followups?: string[];
+  personalization?: AssistantPersonalization;
+  assistant_preferences?: AssistantPreferences;
+  repository_profile?: RepositoryProfile;
+  capabilities?: AssistantCapabilities;
+  retrieval_query?: string;
   what_i_read?: {
     kind: string;
     scope: string;
@@ -1533,6 +1606,14 @@ export interface LicenseCount {
   count: number;
 }
 
+export interface ManifestReport {
+  path: string;
+  kind: string;
+  status: string;
+  dependencies: number;
+  warning?: string;
+}
+
 export interface LicensesResponse {
   branch: string;
   path_scope: string;
@@ -1543,7 +1624,47 @@ export interface LicensesResponse {
   dependency_count: number;
   truncated: boolean;
   manifest_files: string[];
+  manifest_reports?: ManifestReport[];
   limitations: string[];
+  notice: string;
+}
+
+export interface AdvisoryHistoryEntry {
+  id: string;
+  action: string;
+  advisory_count: number;
+  details: string;
+  actor_id?: string;
+  created_at: string;
+}
+
+export interface AdvisoryHistoryResponse {
+  history: AdvisoryHistoryEntry[];
+  count: number;
+  notice: string;
+}
+
+export interface AdvisoryFormatResponse {
+  content_type: string;
+  max_body_bytes: number;
+  max_records: number;
+  endpoints: Record<string, string>;
+  required_fields: string[];
+  optional_fields: string[];
+  field_limits: Record<string, number>;
+  allowed_ecosystems: string[];
+  allowed_severities: string[];
+  severity_default: string;
+  source_values: string[];
+  source_rule: string;
+  advisory_id_rule: string;
+  affected_versions_syntax: {
+    description: string;
+    supported: string[];
+    example: string;
+  };
+  matching: string;
+  example: { advisories: OSVAdvisory[] };
   notice: string;
 }
 

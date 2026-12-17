@@ -81,6 +81,8 @@ func (s *Server) Router() http.Handler {
 		users.GET("/me/export", s.handleExportAccount)
 		users.GET("/me/preferences", s.handleGetPreferences)
 		users.PUT("/me/preferences", s.handleSetPreferences)
+		users.GET("/me/assistant-preferences", s.handleGetAssistantPreferences)
+		users.PUT("/me/assistant-preferences", s.handleSetAssistantPreferences)
 		users.GET("/me/sessions", s.handleListSessions)
 		users.POST("/me/sessions/revoke", s.handleRevokeSession)
 
@@ -97,6 +99,10 @@ func (s *Server) Router() http.Handler {
 		ws.GET("/:id/advisories", s.handleListAdvisories)
 		ws.POST("/:id/advisories/import", s.handleImportAdvisories)
 		ws.GET("/:id/advisories/export", s.handleExportAdvisories)
+		ws.PUT("/:id/advisories", s.handleReplaceAdvisories)
+		ws.DELETE("/:id/advisories/:advisoryID", s.handleDeleteAdvisory)
+		ws.GET("/:id/advisories/history", s.handleAdvisoryHistory)
+		ws.GET("/:id/advisories/format", s.handleAdvisoryFormat)
 
 		integrations := v1.Group("/integrations", s.requireAuth())
 		integrations.GET("", s.handleListIntegrations)
@@ -141,6 +147,8 @@ func (s *Server) Router() http.Handler {
 		repos.GET("/:id/sbom", s.handleSBOM)
 		repos.GET("/:id/licenses", s.handleLicenses)
 		repos.GET("/:id/risk", s.handleRiskReport)
+		repos.GET("/:id/assistant/capabilities", s.handleAssistantCapabilities)
+		repos.GET("/:id/risk/export", s.handleRiskExport)
 		repos.GET("/:id/onboarding", s.handleOnboarding)
 		repos.GET("/:id/twin", s.handleTwin)
 		repos.GET("/:id/impact", s.handleListImpact)
@@ -172,6 +180,7 @@ func (s *Server) Router() http.Handler {
 		repos.POST("/:id/policies/:policyID/run", s.handleRunPolicy)
 		repos.GET("/:id/policies/:policyID/runs", s.handleListPolicyRuns)
 		repos.GET("/:id/policies/:policyID/runs/:runID", s.handleGetPolicyRun)
+		repos.GET("/:id/policies/:policyID/runs/:runID/export", s.handlePolicyRunExport)
 		repos.POST("/:id/check", s.handleCheck)
 
 		v1.GET("/workspaces/:id/contracts", s.handleWorkspaceContracts)

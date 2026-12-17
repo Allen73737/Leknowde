@@ -356,3 +356,12 @@ type OSVAdvisory struct {
 	ImportedBy       string `json:"imported_by,omitempty"`
 	ImportedAt       string `json:"imported_at,omitempty"`
 }
+
+// AssistantPreferences controls the assistant's default answer detail, style
+// and optional focus for one user. It is stored per account, not per repo.
+type AssistantPreferences struct {
+	Detail    string `json:"detail"`
+	Style     string `json:"style"`
+	Focus     string `json:"focus"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+}

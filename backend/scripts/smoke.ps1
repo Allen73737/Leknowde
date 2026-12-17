@@ -321,6 +321,10 @@ Expect ($chatRepo.budget.candidate_chunks -le 300) "chat never exceeds the candi
 Expect ($chatRepo.contract.required_citation -eq $true) "answer-quality contract is reported as requiring citations"
 Expect ($chatRepo.what_i_read.files.Count -gt 0) "chat reports which files were read"
 Expect ([bool]$chatRepo.embedding_mode) "chat reports the embedding mode used"
+Expect ([bool]$chatRepo.plan.intent -and [bool]$chatRepo.plan.answer_shape) "chat returns a deterministic question plan"
+Expect ($chatRepo.repository_profile.full_name -eq $repo.full_name) "chat includes an indexed repository profile"
+Expect ([bool]$chatRepo.capabilities.llm -and [bool]$chatRepo.capabilities.embeddings) "chat states its model and embedding capabilities honestly"
+Expect ($chatRepo.followups.Count -ge 1) "chat suggests follow-up questions"
 if ($chatRepo.mode -eq "generated") {
   Expect ($chatRepo.contract.passed -eq $true) "a generated answer is only returned when the contract passes"
 } else {
@@ -358,6 +362,25 @@ $badScopeStatus = Invoke-ApiExpectError -Method Post -Path "/repositories/$($rep
 Expect ($badScopeStatus -eq 400) "a traversal scope is rejected with 400"
 $badContractStatus = Invoke-ApiExpectError -Method Post -Path "/repositories/$($repo.id)/chat" -Body @{ question = "Contract?"; scope = @{ kind = "contract"; method = "GET" } } -Token $token
 Expect ($badContractStatus -eq 400) "a contract scope without a route is rejected with 400"
+
+Write-Host "24b. assistant preferences and repository metadata planning"
+$prefsDefault = Get-R "/users/me/assistant-preferences" $token
+Expect ($prefsDefault.preferences.detail -eq "balanced" -and $prefsDefault.preferences.style -eq "technical") "assistant preferences default to balanced and technical"
+$prefsSaved = Put "/users/me/assistant-preferences" @{ detail = "thorough"; style = "mentor"; focus = "security onboarding" } $token
+Expect ($prefsSaved.preferences.detail -eq "thorough" -and $prefsSaved.preferences.style -eq "mentor") "assistant preferences are normalised and stored"
+$prefsLoaded = Get-R "/users/me/assistant-preferences" $token
+Expect ($prefsLoaded.preferences.focus -eq "security onboarding") "assistant preferences persist the focus field"
+$badPrefs = Invoke-ApiExpectError -Method Put -Path "/users/me/assistant-preferences" -Body @{ detail = "balanced"; style = "technical"; focus = ("x" * 401) } -Token $token
+Expect ($badPrefs -eq 400) "overlong assistant focus is rejected"
+$chatAbout = Post "/repositories/$($repo.id)/chat" @{ question = "What is this repository about?" } $token
+Write-Host "   metadata intent=$($chatAbout.plan.intent) style=$($chatAbout.personalization.style) files=$($chatAbout.repository_profile.file_count) followups=$($chatAbout.followups.Count)"
+Expect ($chatAbout.plan.intent -eq "repository_metadata") "repository overview questions are planned as repository_metadata"
+Expect ($chatAbout.personalization.detail -eq "thorough" -and $chatAbout.personalization.style -eq "mentor") "chat applies saved personalisation to the plan"
+Expect ($chatAbout.repository_profile.file_count -gt 0) "chat profile reports indexed file counts"
+Expect ($chatAbout.capabilities.cannot_do.Count -gt 0) "chat states what it cannot do (no live GitHub metrics)"
+$chatFollow = Post "/repositories/$($repo.id)/chat" @{ question = "Where is the login handler?"; conversation_id = $chatAbout.conversation_id } $token
+Expect ([bool]$chatFollow.plan.intent -and -not [string]::IsNullOrEmpty($chatFollow.conversation_id)) "follow-up chat keeps the conversation context"
+Expect ($chatFollow.personalization.focus -eq "security onboarding") "saved focus is carried into follow-up answers"
 
 Write-Host "25. monorepo path scope, SBOM, licences, pattern scan and imported advisories"
 $monoDir = Join-Path ([System.IO.Path]::GetTempPath()) ("lk-smoke-mono-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
@@ -425,12 +448,17 @@ $gplEntry = $monoLic.licenses | Where-Object { $_.license -eq "GPL-3.0-only" }
 $unknownEntry = $monoLic.licenses | Where-Object { $_.license -eq "UNKNOWN" }
 Expect ($mitEntry.count -eq 1 -and $gplEntry.count -eq 1 -and $unknownEntry.count -eq 1) "licence counts reflect only manifest declarations"
 Expect ($monoLic.manifest_files -contains "package-lock.json") "manifest file is listed in the inventory"
+Expect ($monoLic.manifest_reports.Count -ge 1) "licence inventory includes per-manifest parser diagnostics"
+$pkgReport = $monoLic.manifest_reports | Where-Object { $_.path -eq "package-lock.json" }
+Expect ($pkgReport.status -eq "parsed" -and $pkgReport.dependencies -eq 3) "manifest report records parsed dependency counts"
 
 $sbomRaw = Get-Raw "/repositories/$monoID/sbom?format=json&branch=archive" $token
 $sbom = $sbomRaw | ConvertFrom-Json
 Write-Host "   sbom json: format=$($sbom.bomFormat) spec=$($sbom.specVersion) components=$($sbom.components.Count)"
 Expect ($sbom.bomFormat -eq "CycloneDX" -and $sbom.specVersion -eq "1.5") "SBOM JSON is CycloneDX 1.5"
 Expect ($sbom.components.Count -eq 3) "SBOM JSON lists every parsed dependency"
+$sbomPropertyNames = @($sbom.properties | ForEach-Object { $_.name })
+Expect ($sbomPropertyNames -contains "leknowde:manifest_reports") "SBOM carries manifest parser diagnostics as properties"
 $sbomXml = Get-Raw "/repositories/$monoID/sbom?format=xml&branch=archive" $token
 Expect ($sbomXml -like '*<specVersion>1.5</specVersion>*') "SBOM XML declares CycloneDX 1.5"
 Expect ($sbomXml -like "*<bom*") "SBOM XML contains a bom element"
@@ -467,6 +495,19 @@ Expect ($monoRisk2.advisory_matches -ge 1) "imported advisories are matched agai
 Expect ($advMatches.Count -ge 1) "matched advisory becomes a finding with provenance"
 Expect ($advMatches[0].description -like "*not a live registry query*") "advisory finding states it is not a live registry query"
 
+$riskSarifRaw = Get-Raw "/repositories/$monoID/risk/export?format=sarif&branch=archive" $token
+$riskSarif = $riskSarifRaw | ConvertFrom-Json
+Expect ($riskSarif.version -eq "2.1.0") "risk SARIF export is SARIF 2.1.0"
+Expect ($riskSarif.runs[0].properties.not_full_sast -eq $true) "risk SARIF export is labelled not full SAST"
+Expect ($riskSarif.runs[0].properties.method -eq "pattern-based scan + imported-advisory match") "risk SARIF export keeps the pattern-based method label"
+Expect ($riskSarif.runs[0].results.Count -gt 0) "risk SARIF export carries findings"
+Expect ($riskSarifRaw -notlike "*$fakeCredential*") "risk SARIF export never contains the secret literal"
+$riskCIRaw = Get-Raw "/repositories/$monoID/risk/export?format=json&branch=archive" $token
+$riskCI = $riskCIRaw | ConvertFrom-Json
+Expect ($riskCI.schema -eq "leknowde.risk-export.v1" -and $riskCI.not_full_sast -eq $true) "risk CI JSON export is labelled and schema-versioned"
+Expect ($riskCI.findings.Count -gt 0) "risk CI JSON export carries findings"
+Expect ($riskCIRaw -notlike "*$fakeCredential*") "risk CI JSON export redacts secrets"
+
 $policy = Post "/repositories/$monoID/policies" @{ name = "Smoke licence policy"; description = "Licence allow/deny smoke test"; config = @{ fail_on = "none"; min_health = 0; max_cycles = -1; max_findings = @{}; max_module_fanout = 0; forbidden_dependencies = @(); require_doc_current = $false; min_bus_factor = 0; ignore_paths = @(); license_allow = @("MIT"); license_deny = @("GPL-*") } } $token
 $runResp = Post "/repositories/$monoID/policies/$($policy.policy.id)/run?branch=archive" @{} $token
 $violations = @($runResp.run.result.violations)
@@ -477,6 +518,37 @@ Expect ($denied.Count -eq 1) "licence deny pattern produces license_denied"
 Expect ($notAllowed.Count -eq 1) "licence allow list flags UNKNOWN as license_not_allowed"
 $badPolicyStatus = Invoke-ApiExpectError -Method Post -Path "/repositories/$monoID/policies" -Body @{ name = "Bad licence patterns"; config = @{ license_deny = @(("A" * 101)) } } -Token $token
 Expect ($badPolicyStatus -eq 400) "overlong licence pattern is rejected"
+
+$runSarifRaw = Get-Raw "/repositories/$monoID/policies/$($policy.policy.id)/runs/$($runResp.run.id)/export?format=sarif" $token
+$runSarif = $runSarifRaw | ConvertFrom-Json
+Expect ($runSarif.version -eq "2.1.0") "stored policy run exports as SARIF 2.1.0"
+Expect ($runSarif.runs[0].properties.passed -eq $false) "guardrail SARIF export reports the stored verdict"
+Expect ($runSarif.runs[0].results.Count -eq $violations.Count) "guardrail SARIF results match stored violations"
+$runCIRaw = Get-Raw "/repositories/$monoID/policies/$($policy.policy.id)/runs/$($runResp.run.id)/export?format=json" $token
+$runCI = $runCIRaw | ConvertFrom-Json
+Expect ($runCI.schema -eq "leknowde.guardrail-run.v1" -and $runCI.source -eq "stored-policy-run") "stored policy run exports CI JSON with provenance"
+Expect ($runCI.policy_id -eq $policy.policy.id -and $runCI.run_id -eq $runResp.run.id) "guardrail CI JSON names policy and run"
+$adhocCI = Post "/repositories/$monoID/check?format=json&branch=archive" @{ config = @{ fail_on = "none"; license_allow = @("MIT"); license_deny = @("GPL-*") } } $token
+Expect ($adhocCI.schema -eq "leknowde.guardrail-run.v1" -and $adhocCI.source -eq "ad-hoc-check") "ad-hoc check exports CI JSON"
+Expect ($adhocCI.verdict -ne "") "ad-hoc check export carries a verdict"
+
+$advHistory = Get-R "/workspaces/$($ws.id)/advisories/history" $token
+Expect ($advHistory.count -ge 1 -and $advHistory.history[0].action -eq "import") "advisory history records the import operation"
+$advFormat = Get-R "/workspaces/$($ws.id)/advisories/format" $token
+Expect ($advFormat.max_records -eq 500 -and ($advFormat.required_fields -contains "affected_versions")) "advisory format endpoint documents accepted records"
+$advReplaced = Put "/workspaces/$($ws.id)/advisories" @{ advisories = @(@{ advisory_id = "SMOKE-ADV-2"; ecosystem = "npm"; package_name = "left-pad"; affected_versions = "=1.3.0"; severity = "medium" }) } $token
+Expect ($advReplaced.replaced -eq 1) "advisory replace swaps the full imported set"
+$advAfterReplace = Get-R "/workspaces/$($ws.id)/advisories" $token
+Expect ($advAfterReplace.count -eq 1 -and $advAfterReplace.advisories[0].advisory_id -eq "SMOKE-ADV-2") "replace stores only the supplied set"
+$advDeleted = Delete-R "/workspaces/$($ws.id)/advisories/SMOKE-ADV-2" $token
+Expect ($advDeleted.advisory_id -eq "SMOKE-ADV-2") "advisory delete removes one record by advisory id"
+$advAfterDelete = Get-R "/workspaces/$($ws.id)/advisories" $token
+Expect ($advAfterDelete.count -eq 0) "deleted advisory is no longer listed"
+$advCleared = Put "/workspaces/$($ws.id)/advisories" @{ advisories = @() } $token
+Expect ($advCleared.replaced -eq 0) "advisory replace with an empty array clears the set"
+$advHistory2 = Get-R "/workspaces/$($ws.id)/advisories/history" $token
+$advActions = @($advHistory2.history | ForEach-Object { $_.action })
+Expect (($advActions -contains "replace") -and ($advActions -contains "delete")) "advisory history records replace and delete operations"
 
 $badMoveStatus = Invoke-ApiExpectError -Method Post -Path "/repositories/$monoID/scope" -Body @{ path_scope = "../escape" } -Token $token
 Expect ($badMoveStatus -eq 400) "scope update rejects traversal with 400"

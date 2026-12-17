@@ -418,6 +418,35 @@ func (s *Server) handleCheck(c *gin.Context) {
 		return
 	}
 	s.audit(c, "check.run", "repository", repo.ID, auditJSON(map[string]any{"verdict": result.Verdict, "violations": len(result.Violations)}))
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format != "" {
+		if format != "sarif" && format != "json" {
+			fail(c, http.StatusBadRequest, "invalid_format", "format must be sarif or json.")
+			return
+		}
+		meta := check.ExportMeta{
+			RepositoryFullName: repo.FullName, RepositoryID: repo.ID, Branch: branch,
+			CommitSHA: repo.LastIndexedCommit, Source: "ad-hoc-check", GeneratedAt: result.GeneratedAt,
+		}
+		var doc map[string]any
+		ext, contentType := "sarif", "application/sarif+json"
+		if format == "json" {
+			doc = check.CIJSON(meta, result)
+			ext, contentType = "json", "application/json"
+		} else {
+			doc = check.SARIF(result)
+		}
+		raw, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			fail(c, http.StatusInternalServerError, "encode_failed", "Could not encode the check export.")
+			return
+		}
+		filename := safeDownloadName(repo.FullName) + "-check." + ext
+		c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
+		c.Header("X-LEKnowde-Method", "deterministic guardrail gate over indexed snapshot")
+		c.Data(http.StatusOK, contentType, raw)
+		return
+	}
 	status := http.StatusOK
 	if !result.Passed {
 		status = http.StatusUnprocessableEntity

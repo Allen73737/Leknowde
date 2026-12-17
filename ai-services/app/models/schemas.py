@@ -101,6 +101,18 @@ class RepoContext(BaseModel):
     file_count: int = 0
     symbol_count: int = 0
     languages: dict[str, int] = Field(default_factory=dict)
+    provider: str = ""
+    description: str = ""
+    html_url: str = ""
+    visibility: str = ""
+    path_scope: str = ""
+    default_branch: str = ""
+    indexed_commit: str = ""
+    last_indexed_at: str = ""
+    readme_path: str = ""
+    manifest_files: list[str] = Field(default_factory=list)
+    top_level_entries: list[str] = Field(default_factory=list)
+    is_demo: bool = False
 
     @field_validator("languages", mode="before")
     @classmethod
@@ -108,10 +120,37 @@ class RepoContext(BaseModel):
         # Go marshals a nil map as null; treat it as empty rather than a 422.
         return {} if v is None else v
 
+    @field_validator("manifest_files", "top_level_entries", mode="before")
+    @classmethod
+    def _coerce_null_lists(cls, v: Any) -> Any:
+        return [] if v is None else v
+
 
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant", "system"]
     content: str
+
+
+class ChatPlan(BaseModel):
+    intent: str = "general"
+    intent_label: str = ""
+    answer_shape: str = ""
+    focus: list[str] = Field(default_factory=list)
+    sub_questions: list[str] = Field(default_factory=list)
+    is_follow_up: bool = False
+    evidence_needs: list[str] = Field(default_factory=list)
+
+    @field_validator("focus", "sub_questions", "evidence_needs", mode="before")
+    @classmethod
+    def _coerce_null_lists(cls, v: Any) -> Any:
+        return [] if v is None else v
+
+
+class ChatPersonalization(BaseModel):
+    user_name: str = ""
+    detail: str = "balanced"
+    style: str = "technical"
+    focus: str = ""
 
 
 class ChatRequest(BaseModel):
@@ -121,6 +160,8 @@ class ChatRequest(BaseModel):
     history: list[ChatMessage] = Field(default_factory=list)
     task: str = "question"
     instructions: str = ""
+    plan: ChatPlan = Field(default_factory=ChatPlan)
+    personalization: ChatPersonalization = Field(default_factory=ChatPersonalization)
 
 
 class ChatResponse(BaseModel):
@@ -133,6 +174,8 @@ class ChatResponse(BaseModel):
     tokens_in: int = 0
     tokens_out: int = 0
     grounded: bool = True
+    followups: list[str] = Field(default_factory=list)
+    intent: str = "general"
 
 
 class ImpactSeed(BaseModel):

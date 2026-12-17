@@ -37,13 +37,27 @@ type LicenseCount struct {
 	Count   int    `json:"count"`
 }
 
+// ManifestReport records what the deterministic parser did with one indexed
+// manifest file: which kind it was recognised as, whether it parsed, how many
+// dependencies it contributed, and any parser warning. It exists so the UI and
+// exports can show which lockfiles were actually parsed instead of implying
+// every manifest was understood.
+type ManifestReport struct {
+	Path         string `json:"path"`
+	Kind         string `json:"kind"`
+	Status       string `json:"status"`
+	Dependencies int    `json:"dependencies"`
+	Warning      string `json:"warning,omitempty"`
+}
+
 type Inventory struct {
-	Dependencies   []Dependency   `json:"dependencies"`
-	Licenses       []LicenseCount `json:"licenses"`
-	LicenseCount   int            `json:"license_count"`
-	UnknownLicense int            `json:"unknown_license"`
-	ManifestFiles  []string       `json:"manifest_files"`
-	Limitations    []string       `json:"limitations"`
+	Dependencies    []Dependency     `json:"dependencies"`
+	Licenses        []LicenseCount   `json:"licenses"`
+	LicenseCount    int              `json:"license_count"`
+	UnknownLicense  int              `json:"unknown_license"`
+	ManifestFiles   []string         `json:"manifest_files"`
+	ManifestReports []ManifestReport `json:"manifest_reports"`
+	Limitations     []string         `json:"limitations"`
 }
 
 var manifestBasenames = map[string]bool{
@@ -74,9 +88,10 @@ func IsManifest(p string) bool {
 // Unknown manifest formats are ignored rather than heuristically guessed.
 func BuildInventory(files []Source) Inventory {
 	inv := Inventory{
-		Dependencies:  []Dependency{},
-		Licenses:      []LicenseCount{},
-		ManifestFiles: []string{},
+		Dependencies:    []Dependency{},
+		Licenses:        []LicenseCount{},
+		ManifestFiles:   []string{},
+		ManifestReports: []ManifestReport{},
 		Limitations: []string{
 			"Only package-lock.json, yarn.lock, pnpm-lock.yaml, requirements*.txt, go.mod, Cargo.lock and Gemfile.lock are parsed.",
 			"Licenses come from lockfile or manifest metadata when present; missing licenses are reported as UNKNOWN, not inferred.",
@@ -102,24 +117,49 @@ func BuildInventory(files []Source) Inventory {
 		if i := strings.LastIndex(base, "/"); i >= 0 {
 			base = base[i+1:]
 		}
-		switch base {
-		case "package-lock.json", "npm-shrinkwrap.json":
-			parsePackageLock(f.Path, f.Content, add)
-		case "yarn.lock":
-			parseYarnLock(f.Path, f.Content, add)
-		case "pnpm-lock.yaml":
-			parsePNPMLock(f.Path, f.Content, add)
-		case "go.mod":
-			parseGoMod(f.Path, f.Content, add)
-		case "Cargo.lock":
-			parseCargoLock(f.Path, f.Content, add)
-		case "Gemfile.lock":
-			parseGemfileLock(f.Path, f.Content, add)
-		default:
-			if strings.HasPrefix(base, "requirements") && strings.HasSuffix(base, ".txt") {
-				parseRequirements(f.Path, f.Content, add)
+		kind := base
+		if strings.HasPrefix(base, "requirements") && strings.HasSuffix(base, ".txt") {
+			kind = "requirements.txt"
+		}
+		report := ManifestReport{Path: f.Path, Kind: kind, Status: "parsed"}
+		before := len(inv.Dependencies)
+		fileAdd := func(d Dependency) { add(d) }
+		parseFailed := false
+		if base == "package-lock.json" || base == "npm-shrinkwrap.json" {
+			var probe any
+			if json.Unmarshal([]byte(f.Content), &probe) != nil {
+				parseFailed = true
 			}
 		}
+		if parseFailed {
+			report.Status = "parse_error"
+			report.Warning = "invalid JSON; no dependencies were parsed from this file"
+		} else {
+			switch base {
+			case "package-lock.json", "npm-shrinkwrap.json":
+				parsePackageLock(f.Path, f.Content, fileAdd)
+			case "yarn.lock":
+				parseYarnLock(f.Path, f.Content, fileAdd)
+			case "pnpm-lock.yaml":
+				parsePNPMLock(f.Path, f.Content, fileAdd)
+			case "go.mod":
+				parseGoMod(f.Path, f.Content, fileAdd)
+			case "Cargo.lock":
+				parseCargoLock(f.Path, f.Content, fileAdd)
+			case "Gemfile.lock":
+				parseGemfileLock(f.Path, f.Content, fileAdd)
+			default:
+				if strings.HasPrefix(base, "requirements") && strings.HasSuffix(base, ".txt") {
+					parseRequirements(f.Path, f.Content, fileAdd)
+				}
+			}
+			report.Dependencies = len(inv.Dependencies) - before
+			if report.Dependencies == 0 {
+				report.Status = "parsed_no_dependencies"
+				report.Warning = "file was recognised but no pinned dependencies matched the expected format"
+			}
+		}
+		inv.ManifestReports = append(inv.ManifestReports, report)
 	}
 	sort.Slice(inv.Dependencies, func(i, j int) bool {
 		if inv.Dependencies[i].Ecosystem != inv.Dependencies[j].Ecosystem {
@@ -669,9 +709,13 @@ func (inv Inventory) CycloneDXJSON(opts BOMOptions) ([]byte, error) {
 		}
 		bom.Components = append(bom.Components, comp)
 	}
+	manifestReportJSON, _ := json.Marshal(inv.ManifestReports)
 	bom.Properties = []cdxProperty{
 		{Name: "leknowde:generated_by", Value: "LeKnowde deterministic lockfile parser"},
 		{Name: "leknowde:limitations", Value: strings.Join(inv.Limitations, " | ")},
+		{Name: "leknowde:manifest_files", Value: strings.Join(inv.ManifestFiles, ",")},
+		{Name: "leknowde:manifest_reports", Value: string(manifestReportJSON)},
+		{Name: "leknowde:dependencies_total", Value: strconv.Itoa(len(inv.Dependencies))},
 	}
 	return json.MarshalIndent(bom, "", "  ")
 }
@@ -749,9 +793,13 @@ func (inv Inventory) CycloneDXXML(opts BOMOptions) ([]byte, error) {
 		}
 		bom.Components = append(bom.Components, comp)
 	}
+	manifestReportJSON, _ := json.Marshal(inv.ManifestReports)
 	bom.Properties = []xmlProperty{
 		{Name: "leknowde:generated_by", Value: "LeKnowde deterministic lockfile parser"},
 		{Name: "leknowde:limitations", Value: strings.Join(inv.Limitations, " | ")},
+		{Name: "leknowde:manifest_files", Value: strings.Join(inv.ManifestFiles, ",")},
+		{Name: "leknowde:manifest_reports", Value: string(manifestReportJSON)},
+		{Name: "leknowde:dependencies_total", Value: strconv.Itoa(len(inv.Dependencies))},
 	}
 	raw, err := xml.MarshalIndent(bom, "", "  ")
 	if err != nil {
